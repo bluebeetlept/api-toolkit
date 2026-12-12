@@ -117,6 +117,30 @@ it('works without a resource', function () {
     expect($sql)->toContain('status');
 });
 
+it('rejects a sort that is not allowed', function () {
+    $request = Request::create('/', 'GET', ['sort' => 'name,-secret']);
+
+    QueryBuilder::for(StubModel::class, $request)
+        ->allowedSorts(['name'])
+        ->apply()
+    ;
+})->throws(ValidationException::class, 'The [secret] is not a valid sort value.');
+
+it('rejects any sort when none are allowed', function () {
+    $request = Request::create('/', 'GET', ['sort' => 'name']);
+
+    QueryBuilder::for(StubModel::class, $request)->apply();
+})->throws(ValidationException::class, 'The [name] is not a valid sort value.');
+
+it('rejects a sort that is not a list of fields', function () {
+    $request = Request::create('/', 'GET', ['sort' => [['name']]]);
+
+    QueryBuilder::for(StubModel::class, $request)
+        ->allowedSorts(['name'])
+        ->apply()
+    ;
+})->throws(ValidationException::class, 'The sort must be a comma-separated list of fields or a list of fields.');
+
 it('rejects an include that is not allowed', function () {
     $request = Request::create('/', 'GET', ['include' => 'category,secret']);
 

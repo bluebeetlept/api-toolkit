@@ -35,7 +35,7 @@ final readonly class ColumnFilter implements Filter
                 'in' => $query->whereIn($field, $this->toList($operand)),
                 'not_in' => $query->whereNotIn($field, $this->toList($operand)),
                 'null' => $this->applyNull($query, $field, $operand),
-                'like' => $query->where($field, 'LIKE', '%'.$operand.'%'),
+                'like' => is_string($operand) ? $query->where($field, 'LIKE', LikePattern::containing($operand)) : null,
                 default => null,
             };
         }

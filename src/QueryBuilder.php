@@ -177,15 +177,34 @@ final class QueryBuilder
         (new FilterParser($filters))->apply($this->request, $this->query);
     }
 
+    /**
+     * @throws ValidationException when a requested sort is malformed or not one the resource allows
+     */
     private function applySorts(): void
     {
         $sorts = $this->resolveSorts();
         $defaultSort = $this->resolveDefaultSort();
 
-        (new SortParser(
+        $parser = new SortParser(
             allowed: $sorts,
             default: $defaultSort,
-        ))->apply($this->request, $this->query);
+        );
+
+        if ($parser->isMalformed($this->request)) {
+            throw ValidationException::withMessages([
+                'sort' => 'The sort must be a comma-separated list of fields or a list of fields.',
+            ]);
+        }
+
+        $unknown = $parser->unknown($this->request);
+
+        if ($unknown !== []) {
+            throw ValidationException::withMessages([
+                'sort' => sprintf('The [%s] is not a valid sort value.', implode(',', $unknown)),
+            ]);
+        }
+
+        $parser->apply($this->request, $this->query);
     }
 
     /**
