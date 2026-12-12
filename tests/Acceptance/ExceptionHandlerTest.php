@@ -94,6 +94,20 @@ it('renders generic exceptions as 500', function () {
     $response->assertJsonPath('errors.0.code', 'api_error');
 });
 
+it('keeps the message of an unexpected exception to itself unless debug is on', function (bool $debug, string $detail) {
+    $this->app['config']->set('app.debug', $debug);
+
+    Route::get('/test', fn () => throw new RuntimeException('Undefined index: secret_column in /var/www/app/Thing.php'));
+
+    $this->get('/test')
+        ->assertStatus(Response::HTTP_INTERNAL_SERVER_ERROR)
+        ->assertJsonPath('errors.0.detail', $detail)
+    ;
+})->with([
+    'debug off' => [false, 'Something went wrong on our side.'],
+    'debug on' => [true, 'Undefined index: secret_column in /var/www/app/Thing.php'],
+]);
+
 it('includes debug payload when debug is enabled', function () {
     $this->app['config']->set('app.debug', true);
 

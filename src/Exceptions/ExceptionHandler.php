@@ -151,7 +151,7 @@ final readonly class ExceptionHandler
             return $this->buildErrorResponse(
                 status: Response::HTTP_INTERNAL_SERVER_ERROR,
                 title: 'Internal Server Error',
-                detail: $exception->getMessage(),
+                detail: $this->config->get('app.debug') === true ? $exception->getMessage() : 'Something went wrong on our side.',
                 code: 'api_error',
                 exception: $exception,
             );

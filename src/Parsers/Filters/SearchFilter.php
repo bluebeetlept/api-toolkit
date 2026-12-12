@@ -24,7 +24,7 @@ final readonly class SearchFilter implements Filter
 
         $query->where(function (Builder $query) use ($value): void {
             foreach ($this->columns as $column) {
-                $query->orWhere($column, 'LIKE', '%'.$value.'%');
+                $query->orWhere($column, 'LIKE', LikePattern::containing($value));
             }
         });
     }

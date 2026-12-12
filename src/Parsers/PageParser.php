@@ -50,9 +50,9 @@ final readonly class PageParser
      */
     public function getCursor(Request $request): string | null
     {
-        $page = $this->pageArray($request);
+        $cursor = $this->pageArray($request)['cursor'] ?? null;
 
-        return $page['cursor'] ?? null;
+        return is_string($cursor) ? $cursor : null;
     }
 
     /**
