@@ -222,11 +222,9 @@ final class QueryBuilder
             ]);
         }
 
-        if ($includes === []) {
-            return;
-        }
+        $requested = $includes === [] ? [] : $parser->parse($this->request);
 
-        $parser->apply($this->request, $this->query);
+        $this->query->with($this->resolveResource()?->eagerLoads($requested) ?? $requested);
     }
 
     private function resolveResource(): Resource | null
