@@ -22,6 +22,9 @@ use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\OpenApiStubWithNoCastModelRes
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\OpenApiStubWithRelationshipsResource;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\OpenApiStubWithSchemaResource;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\OpenApiStubWithSortsOnlyResource;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\SchemaStubCategoryResource;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\SchemaStubPriceResource;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\SchemaStubProductResource;
 
 it('builds a resource schema with type and id', function () {
     $builder = new SchemaBuilder();
@@ -88,7 +91,7 @@ it('builds single resource response schema', function () {
     $schema = $builder->buildSingleSchema(OpenApiStubResource::class);
 
     expect($schema['properties']['data']['$ref'])->toBe('#/components/schemas/OpenApiStub');
-    expect($schema['properties']['included']['type'])->toBe('array');
+    expect($schema['properties'])->not->toHaveKey('included');
     expect($schema['required'])->toBe(['data']);
 });
 
@@ -291,4 +294,68 @@ it('skips id, password, remember_token from model casts', function () {
     expect($props)->not->toHaveKey('password');
     expect($props)->not->toHaveKey('remember_token');
     expect($props)->toHaveKey('name');
+});
+
+it('takes resources, enums, nullables and nested definitions in a schema', function () {
+    $attributes = new SchemaBuilder()->buildAttributesSchema(new SchemaStubProductResource());
+    $price = ['$ref' => '#/components/schemas/SchemaStubPrice'];
+
+    expect($attributes)->toBe([
+        'type' => 'object',
+        'required' => ['name', 'status', 'price', 'old_price', 'names', 'sizes'],
+        'properties' => [
+            'name' => ['type' => 'string'],
+            'status' => ['type' => ['string', 'null'], 'enum' => ['active', 'inactive', null]],
+            'price' => $price,
+            'old_price' => ['anyOf' => [$price, ['type' => 'null']]],
+            'names' => ['anyOf' => [['type' => 'object', 'additionalProperties' => ['type' => 'string']], ['type' => 'null']]],
+            'sizes' => [
+                'type' => 'array',
+                'items' => [
+                    'type' => 'object',
+                    'required' => ['label', 'width'],
+                    'properties' => ['label' => ['type' => 'string'], 'width' => ['type' => ['number', 'null']]],
+                ],
+            ],
+        ],
+    ]);
+});
+
+it('collects the schemas of every resource one refers to, once each', function () {
+    expect(array_keys(new SchemaBuilder()->components(SchemaStubProductResource::class)))
+        ->toBe(['SchemaStubProduct', 'SchemaStubCategory', 'Tag', 'SchemaStubPrice'])
+    ;
+});
+
+it('names the resources that can be included', function () {
+    $builder = new SchemaBuilder();
+
+    expect($builder->buildSingleSchema(SchemaStubProductResource::class)['properties']['included']['items'])->toBe(['anyOf' => [
+        ['$ref' => '#/components/schemas/SchemaStubCategory'],
+        ['$ref' => '#/components/schemas/Tag'],
+    ]]);
+    expect($builder->buildCollectionSchema(SchemaStubCategoryResource::class)['properties']['included']['items'])
+        ->toBe(['$ref' => '#/components/schemas/SchemaStubProduct'])
+    ;
+});
+
+it('tells relationships to one record from those to many', function () {
+    $relationships = new SchemaBuilder()->buildRelationshipsSchema(new SchemaStubProductResource());
+
+    expect($relationships['properties']['category']['properties']['data'])->toHaveKey('oneOf');
+    expect($relationships['properties']['tags']['properties']['data']['type'])->toBe('array');
+});
+
+it('works out the type from what attributes() takes', function () {
+    expect(new SchemaBuilder()->buildResourceSchema(SchemaStubCategoryResource::class)['properties']['type']['const'])->toBe('categories');
+});
+
+it('describes records without a type or an id', function (bool $list, array $data) {
+    expect(new SchemaBuilder()->buildUnwrappedSchema(SchemaStubPriceResource::class, $list)['properties']['data'])->toBe($data);
+})->with(function () {
+    $record = ['type' => 'object', 'required' => ['cents'], 'properties' => ['cents' => ['type' => 'integer']]];
+
+    yield 'one' => [false, $record];
+
+    yield 'list' => [true, ['type' => 'array', 'items' => $record]];
 });

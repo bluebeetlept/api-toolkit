@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace BlueBeetle\ApiToolkit\Tests\Feature\OpenApi;
 
+use BlueBeetle\ApiToolkit\OpenApi\Attributes\ApiResource;
 use BlueBeetle\ApiToolkit\OpenApi\DocumentBuilder;
 use BlueBeetle\ApiToolkit\OpenApi\EndpointDefinition;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubEmptyFormRequest;
@@ -19,8 +20,11 @@ use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubPipeRulesFormReq
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubShowFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubThrowingFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubTypedFormRequest;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\ScannerStubCreateRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\OpenApiStubResource;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\ProductResource;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\SchemaStubPriceResource;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\SchemaStubProductResource;
 
 function makeListEndpoint(): EndpointDefinition
 {
@@ -167,7 +171,7 @@ it('generates correct tags', function () {
     expect($document['paths']['/api/v1/stubs']['get']['tags'])->toBe(['Open Api Stubs']);
 });
 
-it('handles POST endpoints with 201 status', function () {
+it('gives POST endpoints a 201 status when the code does not show one', function () {
     $builder = new DocumentBuilder();
 
     $endpoints = [
@@ -191,7 +195,7 @@ it('handles POST endpoints with 201 status', function () {
     expect($responses)->toHaveKey('422');
 });
 
-it('handles DELETE endpoints with 204 status', function () {
+it('gives DELETE endpoints a 204 status when the code does not show one', function () {
     $builder = new DocumentBuilder();
 
     $endpoints = [
@@ -813,3 +817,65 @@ it('documents the includes a single-record request allows', function () {
         ->and($include['schema'])->toBe(['type' => 'string', 'example' => 'category'])
     ;
 });
+
+function makeAnsweringEndpoint(string $httpMethod, int | null $status = null, array $answers = [], string | null $formRequest = null): EndpointDefinition
+{
+    return new EndpointDefinition(
+        path: '/api/v1/products/{product}',
+        httpMethods: [$httpMethod],
+        resourceClass: SchemaStubProductResource::class,
+        isList: false,
+        controllerClass: 'App\Controllers\ProductController',
+        methodName: '__invoke',
+        formRequestClass: $formRequest,
+        routeName: null,
+        status: $status,
+        answers: $answers,
+    );
+}
+
+it('answers with the status the code shows', function (string $method) {
+    $responses = new DocumentBuilder()->build([makeAnsweringEndpoint($method, status: 200)])['paths']['/api/v1/products/{product}'][mb_strtolower($method)]['responses'];
+
+    expect($responses)->toHaveKey('200')->not->toHaveKeys(['201'])->not->toHaveKeys(['204']);
+    expect($responses['200']['content']['application/vnd.api+json']['schema']['$ref'])->toBe('#/components/schemas/SchemaStubProductResponse');
+})->with(['POST', 'DELETE']);
+
+it('describes every answer an endpoint declares', function () {
+    $document = new DocumentBuilder()->build([makeAnsweringEndpoint('GET', status: 200, answers: [
+        new ApiResource(SchemaStubPriceResource::class, wrapped: false),
+        new ApiResource(SchemaStubPriceResource::class, status: 202, list: true, wrapped: false),
+        new ApiResource(SchemaStubProductResource::class, status: 203, list: true),
+    ])]);
+
+    $references = array_map(
+        static fn (array $response): string | null => $response['content']['application/vnd.api+json']['schema']['$ref'] ?? null,
+        $document['paths']['/api/v1/products/{product}']['get']['responses'],
+    );
+
+    expect($references[200])->toBe('#/components/schemas/SchemaStubPriceResponse');
+    expect($references[202])->toBe('#/components/schemas/SchemaStubPriceList');
+    expect($references[203])->toBe('#/components/schemas/SchemaStubProductList');
+    expect($document['components']['schemas'])->toHaveKeys(['SchemaStubPriceResponse', 'SchemaStubPriceList', 'SchemaStubProductList']);
+});
+
+it('has a schema for every reference', function () {
+    $document = new DocumentBuilder()->build([makeAnsweringEndpoint('GET')]);
+
+    preg_match_all('~"#/components/(\w+)/(\w+)"~', json_encode($document, JSON_UNESCAPED_SLASHES), $references, PREG_SET_ORDER);
+
+    expect($references)->not->toBeEmpty();
+
+    foreach ($references as [, $kind, $name]) {
+        expect($document['components'][$kind])->toHaveKey($name);
+    }
+});
+
+it('lists a 403 for an endpoint with a form request', function (string | null $formRequest, bool $listed) {
+    $responses = new DocumentBuilder()->build([makeAnsweringEndpoint('POST', formRequest: $formRequest)])['paths']['/api/v1/products/{product}']['post']['responses'];
+
+    expect(isset($responses['403']))->toBe($listed);
+})->with([
+    'with' => [ScannerStubCreateRequest::class, true],
+    'without' => [null, false],
+]);

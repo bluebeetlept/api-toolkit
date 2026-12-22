@@ -6,6 +6,9 @@ namespace BlueBeetle\ApiToolkit\Tests\Feature\Testing;
 
 use BlueBeetle\ApiToolkit\Testing\TestDataResponse;
 use BlueBeetle\ApiToolkit\Testing\TestResponse;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\SchemaStubPriceResource;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\SchemaStubProductResource;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\StubResource;
 use Illuminate\Http\JsonResponse;
 use PHPUnit\Framework\AssertionFailedError;
 
@@ -177,4 +180,52 @@ it('returns self from assertion methods for chaining', function () {
     ;
 
     expect($result)->toBeInstanceOf(TestResponse::class);
+});
+
+function makeSchemaStubProduct(array $attributes = []): array
+{
+    return [
+        'type' => 'products',
+        'id' => '1',
+        'attributes' => [
+            'name' => 'Widget',
+            'status' => 'active',
+            'price' => ['type' => 'prices', 'id' => '100', 'attributes' => ['cents' => 100], 'relationships' => [], 'links' => [], 'meta' => []],
+            'old_price' => null,
+            'names' => ['en' => 'Widget'],
+            'sizes' => [['label' => 'L', 'width' => 1.5]],
+            ...$attributes,
+        ],
+        'relationships' => ['tags' => ['data' => [['type' => 'tags', 'id' => '1']]]],
+        'links' => [],
+        'meta' => [],
+    ];
+}
+
+it('passes assertMatchesResource when the fields and types are the declared ones', function () {
+    $tag = ['type' => 'tags', 'id' => '1', 'attributes' => ['name' => 'New']];
+
+    makeTestResponse(['data' => makeSchemaStubProduct(), 'included' => [$tag]])->assertMatchesResource(SchemaStubProductResource::class);
+    makeTestResponse(['data' => [makeSchemaStubProduct()], 'meta' => ['page' => []]])->assertMatchesResource(SchemaStubProductResource::class);
+    makeTestResponse(['data' => ['cents' => 100]])->assertMatchesResource(SchemaStubPriceResource::class, wrapped: false);
+    makeTestResponse(['data' => [['cents' => 100]]])->assertMatchesResource(SchemaStubPriceResource::class, wrapped: false);
+});
+
+it('fails assertMatchesResource', function (array $response, string $resource, string $message) {
+    expect(fn () => makeTestResponse($response)->assertMatchesResource($resource))->toThrow(AssertionFailedError::class, $message);
+})->with(function () {
+    $without = makeSchemaStubProduct();
+    unset($without['attributes']['name']);
+
+    yield 'on a wrong type' => [['data' => makeSchemaStubProduct(['name' => 1])], SchemaStubProductResource::class, "The response doesn't match"];
+
+    yield 'on an extra field' => [['data' => makeSchemaStubProduct(['colour' => 'red'])], SchemaStubProductResource::class, "The response doesn't match"];
+
+    yield 'on a missing field' => [['data' => $without], SchemaStubProductResource::class, "The response doesn't match"];
+
+    yield 'on an included record' => [['data' => makeSchemaStubProduct(), 'included' => [['type' => 'tags', 'id' => '1', 'attributes' => ['name' => 1]]]], SchemaStubProductResource::class, "The response doesn't match"];
+
+    yield 'without records' => [['data' => []], SchemaStubProductResource::class, 'There are no records'];
+
+    yield 'without a schema' => [['data' => makeSchemaStubProduct()], StubResource::class, 'declares no schema()'];
 });

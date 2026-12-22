@@ -202,6 +202,9 @@ class Resource
      * Override to provide explicit type definitions for OpenAPI generation.
      * When empty, types are inferred from the model's casts and columns.
      *
+     * A type is a shorthand ('string'), a resource or enum class, any of them after a '?' when it can be null, or a
+     * full OpenAPI definition, which the Schema class helps to write.
+     *
      * @return array<string, array<string, mixed>|string>
      */
     public function schema(): array

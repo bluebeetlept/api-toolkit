@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace BlueBeetle\ApiToolkit\OpenApi;
 
+use BlueBeetle\ApiToolkit\OpenApi\Attributes\ApiResource;
 use BlueBeetle\ApiToolkit\Resources\Resource;
 
 final readonly class EndpointDefinition
@@ -12,6 +13,8 @@ final readonly class EndpointDefinition
      * @param list<string>           $httpMethods
      * @param class-string<resource> $resourceClass
      * @param class-string|null      $formRequestClass
+     * @param int|null               $status           the status it answers with, or null for the method's usual one
+     * @param list<ApiResource>      $answers          the successful answers it declares
      */
     public function __construct(
         public string $path,
@@ -22,6 +25,8 @@ final readonly class EndpointDefinition
         public string $methodName,
         public string | null $formRequestClass,
         public string | null $routeName,
+        public int | null $status = null,
+        public array $answers = [],
     ) {
     }
 }
