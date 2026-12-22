@@ -236,7 +236,7 @@ final class QueryBuilder
         }
 
         $resourceClass = $this->resourceClass
-            ?? Resource::resolveResourceClass($this->query->getModel());
+            ?? Resource::resolveResourceClass($this->query->getModel(), $this->request->path());
 
         if ($resourceClass !== null) {
             $this->resourceClass = $resourceClass;

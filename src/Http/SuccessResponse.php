@@ -223,7 +223,7 @@ final class SuccessResponse implements \Illuminate\Contracts\Support\Responsable
             return null;
         }
 
-        return Resource::resolveResourceClass($item);
+        return Resource::resolveResourceClass($item, $this->request?->path());
     }
 
     private function isCollection(): bool

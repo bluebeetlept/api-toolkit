@@ -280,12 +280,10 @@ it('finds a list endpoint\'s resource through the model query it paginates', fun
 });
 
 it('documents only the routes the configured paths cover', function () {
-    config(['api-toolkit.openapi.paths' => ['api/v1/*']]);
-
     Route::get('/api/v1/products', ScannerStubListController::class);
     Route::get('/internal/products', ScannerStubListController::class);
 
-    $paths = array_map(fn ($endpoint) => $endpoint->path, app(RouteScanner::class)->scan());
+    $paths = array_map(fn ($endpoint) => $endpoint->path, app(RouteScanner::class)->scan(['api/v1/*']));
 
     expect($paths)->toContain('/api/v1/products')
         ->not->toContain('/internal/products')

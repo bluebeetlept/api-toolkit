@@ -8,7 +8,6 @@ use BlueBeetle\ApiToolkit\Http\Response;
 use BlueBeetle\ApiToolkit\OpenApi\Attributes\ApiResource;
 use BlueBeetle\ApiToolkit\QueryBuilder;
 use BlueBeetle\ApiToolkit\Resources\Resource;
-use Illuminate\Contracts\Config\Repository as Config;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Routing\Route;
 use Illuminate\Routing\Router;
@@ -24,21 +23,19 @@ final readonly class RouteScanner
 {
     public function __construct(
         private Router $router,
-        private Config $config,
     ) {
     }
 
     /**
-     * Scan the routes the `api-toolkit.openapi.paths` patterns cover and return endpoint definitions for those
-     * using api-toolkit.
+     * Scan the routes the given `Str::is()` patterns cover and return endpoint definitions for those using
+     * api-toolkit.
+     *
+     * @param list<string> $paths
      *
      * @return list<EndpointDefinition>
      */
-    public function scan(): array
+    public function scan(array $paths = ['*']): array
     {
-        /** @var list<string> $paths */
-        $paths = $this->config->get('api-toolkit.openapi.paths', ['*']);
-
         return Collection::make($this->router->getRoutes()->getRoutes())
             ->filter(static fn (Route $route): bool => Str::is($paths, mb_ltrim($route->uri(), '/')))
             ->map(fn (Route $route): EndpointDefinition | null => $this->analyzeRoute($route))
@@ -73,11 +70,11 @@ final readonly class RouteScanner
 
         $resourceClass = $this->declaredResource($methodReflection, $reflection)
             ?? $this->extractResourceClass($source, $controller)
-            ?? $this->resourceForListedModel($source, $controller);
+            ?? $this->resourceForListedModel($source, $controller, $route->uri());
 
         // Only an endpoint answering through the toolkit hands its models to a resource
         if ($resourceClass === null && $this->answersThroughToolkit($reflection, $methodReflection)) {
-            $resourceClass = $this->resourceForBoundModel($methodReflection);
+            $resourceClass = $this->resourceForBoundModel($methodReflection, $route->uri());
         }
 
         if ($resourceClass === null) {
@@ -128,7 +125,7 @@ final readonly class RouteScanner
      *
      * @return class-string<resource>|null
      */
-    private function resourceForListedModel(string $source, string $controllerClass): string | null
+    private function resourceForListedModel(string $source, string $controllerClass, string $path): string | null
     {
         if (! $this->isListEndpoint($source)) {
             return null;
@@ -138,7 +135,7 @@ final readonly class RouteScanner
             if (preg_match($pattern, $source, $matches)) {
                 $model = $this->resolveClassName($matches[1], $controllerClass);
 
-                return $model === null ? null : Resource::resolveResourceClass($model);
+                return $model === null ? null : Resource::resolveResourceClass($model, $path);
             }
         }
 
@@ -172,10 +169,10 @@ final readonly class RouteScanner
      *
      * @return class-string<resource>|null
      */
-    private function resourceForBoundModel(ReflectionMethod $method): string | null
+    private function resourceForBoundModel(ReflectionMethod $method, string $path): string | null
     {
         foreach ($this->parameterClasses($method) as $class) {
-            $resource = Resource::resolveResourceClass($class);
+            $resource = Resource::resolveResourceClass($class, $path);
 
             if ($resource !== null) {
                 return $resource;

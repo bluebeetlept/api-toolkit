@@ -43,6 +43,13 @@ class Resource
     private static array $resourceMap = [];
 
     /**
+     * Model-to-resource class maps for some paths only, by `Str::is()` pattern.
+     *
+     * @var array<string, array<class-string, class-string<resource>>>
+     */
+    private static array $pathResourceMaps = [];
+
+    /**
      * The model class this resource represents.
      * When set to an Eloquent model, the JSON:API type is derived from its table name.
      *
@@ -88,27 +95,42 @@ class Resource
     }
 
     /**
-     * Register a model-to-resource class map.
+     * Register a model-to-resource class map, for every path or only for those matching a `Str::is()` pattern, such
+     * as one API version's (`v2/*`). A model a path's own map leaves out falls back to the map for every path.
      *
      * @param array<class-string, class-string<resource>> $map
      */
-    public static function map(array $map): void
+    public static function map(array $map, string | null $for = null): void
     {
-        self::$resourceMap = array_merge(self::$resourceMap, $map);
+        if ($for === null) {
+            self::$resourceMap = array_merge(self::$resourceMap, $map);
+
+            return;
+        }
+
+        self::$pathResourceMaps[$for] = array_merge(self::$pathResourceMaps[$for] ?? [], $map);
     }
 
     /**
-     * Resolve the resource class for a given model or class name.
+     * Resolve the resource class for a given model or class name, on the path it is answered at when there is one.
      *
      * @return class-string<resource>|null
      */
-    public static function resolveResourceClass(mixed $model): string | null
+    public static function resolveResourceClass(mixed $model, string | null $path = null): string | null
     {
         if (! is_object($model) && ! is_string($model)) {
             return null;
         }
 
         $class = is_object($model) ? $model::class : $model;
+
+        if ($path !== null) {
+            foreach (array_reverse(self::$pathResourceMaps) as $pattern => $map) {
+                if (isset($map[$class]) && Str::is($pattern, mb_ltrim($path, '/'))) {
+                    return $map[$class];
+                }
+            }
+        }
 
         return self::$resourceMap[$class] ?? null;
     }
@@ -121,6 +143,7 @@ class Resource
         self::$idResolver = null;
         self::$typeResolver = null;
         self::$resourceMap = [];
+        self::$pathResourceMaps = [];
     }
 
     public static function make(mixed ...$data): array | null
@@ -308,7 +331,7 @@ class Resource
             return null;
         }
 
-        $resourceClass = self::resolveResourceClass($model);
+        $resourceClass = self::resolveResourceClass($model, $this->request?->path());
 
         if ($resourceClass === null || $resourceClass === static::class) {
             return null;
