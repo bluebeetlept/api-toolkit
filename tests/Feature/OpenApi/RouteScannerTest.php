@@ -20,6 +20,7 @@ use BlueBeetle\ApiToolkit\Tests\Fixtures\Controllers\ScannerStubNoResourceContro
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Controllers\ScannerStubPageController;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Controllers\ScannerStubQueryListController;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Controllers\ScannerStubShowController;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Controllers\ScannerStubStatusController;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Models\Product;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\ScannerStubCreateRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\CategoryResource;
@@ -300,4 +301,25 @@ it('finds a list endpoint\'s model even when another class is named before it', 
     expect($endpoint->resourceClass)->toBe(ProductResource::class);
 
     Resource::resetResolvers();
+});
+
+it('reads the status an endpoint answers with', function (string $method, int $status) {
+    Route::post('/api/v1/products/{product}/status', [ScannerStubStatusController::class, $method]);
+
+    expect(app(RouteScanner::class)->scan()[0]->status)->toBe($status);
+})->with([
+    'the usual one' => ['usual', 200],
+    'a number' => ['number', 201],
+    'a constant' => ['constant', 202],
+    'one after an error' => ['afterAnError', 202],
+    'no content' => ['nothing', 204],
+]);
+
+it('reads every answer an endpoint declares', function () {
+    Route::get('/api/v1/products/{product}/prices', [ScannerStubStatusController::class, 'many']);
+
+    $answers = app(RouteScanner::class)->scan()[0]->answers;
+
+    expect(array_column($answers, 'status'))->toBe([200, 202]);
+    expect(array_column($answers, 'list'))->toBe([true, false]);
 });

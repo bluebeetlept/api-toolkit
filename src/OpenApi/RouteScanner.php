@@ -13,11 +13,13 @@ use Illuminate\Routing\Route;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
+use ReflectionAttribute;
 use ReflectionClass;
 use ReflectionMethod;
 use ReflectionNamedType;
 use ReflectionParameter;
 use ReflectionProperty;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 final readonly class RouteScanner
 {
@@ -68,12 +70,15 @@ final readonly class RouteScanner
         $methodReflection = $reflection->getMethod($method);
         $source = MethodSource::of($methodReflection) ?? '';
 
-        $resourceClass = $this->declaredResource($methodReflection, $reflection)
+        $answers = $this->declaredAnswers($methodReflection, $reflection);
+        $throughToolkit = $this->answersThroughToolkit($reflection, $methodReflection);
+
+        $resourceClass = ($answers[0] ?? null)?->resource
             ?? $this->extractResourceClass($source, $controller)
             ?? $this->resourceForListedModel($source, $controller, $route->uri());
 
         // Only an endpoint answering through the toolkit hands its models to a resource
-        if ($resourceClass === null && $this->answersThroughToolkit($reflection, $methodReflection)) {
+        if ($resourceClass === null && $throughToolkit) {
             $resourceClass = $this->resourceForBoundModel($methodReflection, $route->uri());
         }
 
@@ -94,6 +99,8 @@ final readonly class RouteScanner
             methodName: $method,
             formRequestClass: $formRequestClass,
             routeName: $route->getName(),
+            status: $this->status($source, $throughToolkit),
+            answers: $answers,
         );
     }
 
@@ -143,23 +150,45 @@ final readonly class RouteScanner
     }
 
     /**
-     * The resource the endpoint says it answers with, on its method or else on its controller.
+     * What the endpoint says it answers with, on its method or else on its controller.
      *
      * @param ReflectionClass<object> $controller
      *
-     * @return class-string<resource>|null
+     * @return list<ApiResource>
      */
-    private function declaredResource(ReflectionMethod $method, ReflectionClass $controller): string | null
+    private function declaredAnswers(ReflectionMethod $method, ReflectionClass $controller): array
     {
-        foreach ([$method, $controller] as $declarer) {
-            $attribute = $declarer->getAttributes(ApiResource::class)[0] ?? null;
+        $attributes = $method->getAttributes(ApiResource::class);
 
-            if ($attribute !== null) {
-                return $attribute->newInstance()->resource;
+        if ($attributes === []) {
+            $attributes = $controller->getAttributes(ApiResource::class);
+        }
+
+        return array_map(static fn (ReflectionAttribute $attribute): ApiResource => $attribute->newInstance(), $attributes);
+    }
+
+    /**
+     * The status the endpoint's code answers with: the one it names, or else the toolkit's own 200. Null when the code
+     * doesn't show it.
+     */
+    private function status(string $source, bool $throughToolkit): int | null
+    {
+        if (str_contains($source, '->noContent(')) {
+            return SymfonyResponse::HTTP_NO_CONTENT;
+        }
+
+        preg_match_all('/->(?:withStatus|respond)\(\s*(?:status:\s*)?(\d{3}|[\w\\\\]+::HTTP_\w+)/', $source, $matches);
+
+        foreach ($matches[1] as $status) {
+            $status = ctype_digit($status) ? (int) $status : constant(SymfonyResponse::class.'::'.Str::after($status, '::'));
+
+            // Any other is an error the endpoint answers with
+            if ($status >= 200 && $status < 300) {
+                return $status;
             }
         }
 
-        return null;
+        return $throughToolkit || str_contains($source, '->success(') ? SymfonyResponse::HTTP_OK : null;
     }
 
     /**

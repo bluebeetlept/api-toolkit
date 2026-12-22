@@ -9,9 +9,49 @@ use BlueBeetle\ApiToolkit\Parsers\Filters\ExactFilter;
 use BlueBeetle\ApiToolkit\Parsers\Filters\PartialFilter;
 use BlueBeetle\ApiToolkit\Resources\Resource;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\HasOneThrough;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
+use ReflectionClass;
+use ReflectionMethod;
+use ReflectionNamedType;
 
 final class SchemaBuilder
 {
+    /**
+     * A resource's schema and those of every resource it refers to, in its relationships or its attributes, by name.
+     *
+     * @param class-string<resource> $resourceClass
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    public function components(string $resourceClass): array
+    {
+        $schemas = [];
+        $pending = [$resourceClass];
+
+        while ($pending !== []) {
+            $class = array_shift($pending);
+            $name = $this->schemaName($class);
+
+            if (isset($schemas[$name])) {
+                continue;
+            }
+
+            $schemas[$name] = $this->buildResourceSchema($class);
+            $resource = app($class);
+
+            $pending = [...$pending, ...array_values($resource->relationships()), ...$this->resourcesIn($resource->schema())];
+        }
+
+        return $schemas;
+    }
+
     /**
      * Build an OpenAPI schema for a JSON:API resource object.
      *
@@ -22,17 +62,11 @@ final class SchemaBuilder
     public function buildResourceSchema(string $resourceClass): array
     {
         $resource = app($resourceClass);
-        $type = $resource->resolveType();
-        $schemaName = $this->schemaName($resourceClass);
-
         $attributesSchema = $this->buildAttributesSchema($resource);
         $relationshipsSchema = $this->buildRelationshipsSchema($resource);
 
         $properties = [
-            'type' => [
-                'type' => 'string',
-                'example' => $type,
-            ],
+            'type' => $this->typeSchema($resource),
             'id' => [
                 'type' => 'string',
                 'example' => '1',
@@ -66,10 +100,7 @@ final class SchemaBuilder
         $schema = $resource->schema();
 
         if ($schema !== []) {
-            return [
-                'type' => 'object',
-                'properties' => $this->normalizeSchemaProperties($schema),
-            ];
+            return $this->normalize(Schema::object($schema));
         }
 
         $modelClass = $resource->getModel();
@@ -107,25 +138,25 @@ final class SchemaBuilder
         $properties = [];
 
         foreach ($relationships as $name => $relatedResourceClass) {
-            $relatedResource = app($relatedResourceClass);
-            $relatedType = $relatedResource->resolveType();
+            $identifier = [
+                'type' => 'object',
+                'required' => ['type', 'id'],
+                'properties' => [
+                    'type' => $this->typeSchema(app($relatedResourceClass)),
+                    'id' => ['type' => 'string'],
+                ],
+            ];
+            $identifiers = ['type' => 'array', 'items' => $identifier];
 
             $properties[$name] = [
                 'type' => 'object',
+                'required' => ['data'],
                 'properties' => [
-                    'data' => [
-                        'oneOf' => [
-                            [
-                                'type' => 'object',
-                                'required' => ['type', 'id'],
-                                'properties' => [
-                                    'type' => ['type' => 'string', 'example' => $relatedType],
-                                    'id' => ['type' => 'string'],
-                                ],
-                            ],
-                            ['type' => 'null'],
-                        ],
-                    ],
+                    'data' => match ($this->isToMany($resource, $name)) {
+                        true => $identifiers,
+                        false => ['oneOf' => [$identifier, ['type' => 'null']]],
+                        null => ['oneOf' => [$identifier, $identifiers, ['type' => 'null']]],
+                    },
                 ],
             ];
         }
@@ -259,10 +290,7 @@ final class SchemaBuilder
                     'type' => 'array',
                     'items' => ['$ref' => "#/components/schemas/{$schemaName}"],
                 ],
-                'included' => [
-                    'type' => 'array',
-                    'items' => ['type' => 'object'],
-                ],
+                ...$this->includedSchema($resourceClass),
                 'meta' => [
                     'type' => 'object',
                     'properties' => [
@@ -306,11 +334,45 @@ final class SchemaBuilder
             'required' => ['data'],
             'properties' => [
                 'data' => ['$ref' => "#/components/schemas/{$schemaName}"],
-                'included' => [
-                    'type' => 'array',
-                    'items' => ['type' => 'object'],
-                ],
+                ...$this->includedSchema($resourceClass),
             ],
+        ];
+    }
+
+    /**
+     * The schema of an answer whose `data` is a list that isn't paginated.
+     *
+     * @param class-string<resource> $resourceClass
+     *
+     * @return array<string, mixed>
+     */
+    public function buildListSchema(string $resourceClass): array
+    {
+        return [
+            'type' => 'object',
+            'required' => ['data'],
+            'properties' => [
+                'data' => ['type' => 'array', 'items' => ['$ref' => "#/components/schemas/{$this->schemaName($resourceClass)}"]],
+                ...$this->includedSchema($resourceClass),
+            ],
+        ];
+    }
+
+    /**
+     * The schema of an answer whose records are what the resource's schema() describes, without a type or an id.
+     *
+     * @param class-string<resource> $resourceClass
+     *
+     * @return array<string, mixed>
+     */
+    public function buildUnwrappedSchema(string $resourceClass, bool $list): array
+    {
+        $record = $this->buildAttributesSchema(app($resourceClass));
+
+        return [
+            'type' => 'object',
+            'required' => ['data'],
+            'properties' => ['data' => $list ? ['type' => 'array', 'items' => $record] : $record],
         ];
     }
 
@@ -357,25 +419,160 @@ final class SchemaBuilder
     }
 
     /**
-     * Normalize a user-defined schema array into OpenAPI property definitions.
+     * The resources a schema() refers to.
      *
-     * @param array<string, array<string, mixed>|string> $schema
+     * @param array<array-key, mixed> $schema
+     *
+     * @return list<class-string<resource>>
+     */
+    public function resourcesIn(array $schema): array
+    {
+        $resources = [];
+
+        array_walk_recursive($schema, static function (mixed $type) use (&$resources): void {
+            $class = is_string($type) ? mb_ltrim($type, '?') : '';
+
+            if (is_subclass_of($class, Resource::class)) {
+                $resources[] = $class;
+            }
+        });
+
+        return $resources;
+    }
+
+    /**
+     * Included records are of any of the resources the relationships name.
+     *
+     * @param class-string<resource> $resourceClass
      *
      * @return array<string, array<string, mixed>>
      */
-    private function normalizeSchemaProperties(array $schema): array
+    private function includedSchema(string $resourceClass): array
     {
-        $properties = [];
+        $names = array_values(array_unique(array_map($this->schemaName(...), array_values(app($resourceClass)->relationships()))));
 
-        foreach ($schema as $field => $definition) {
-            if (is_string($definition)) {
-                $properties[$field] = $this->typeToOpenApi($definition);
-            } else {
-                $properties[$field] = $definition;
+        if ($names === []) {
+            return [];
+        }
+
+        $references = array_map(static fn (string $name): array => ['$ref' => "#/components/schemas/{$name}"], $names);
+
+        return [
+            'included' => [
+                'type' => 'array',
+                'items' => count($references) === 1 ? $references[0] : ['anyOf' => $references],
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function typeSchema(Resource $resource): array
+    {
+        $type = $this->typeOf($resource);
+
+        return $type === '' ? ['type' => 'string'] : ['type' => 'string', 'const' => $type, 'example' => $type];
+    }
+
+    /**
+     * The type the resource gives its records, or an empty string when only a record can tell.
+     */
+    private function typeOf(Resource $resource): string
+    {
+        $class = $this->recordClass($resource);
+
+        if ($class === null) {
+            return method_exists($resource, 'attributes') ? $resource->resolveType() : '';
+        }
+
+        $reflection = new ReflectionClass($class);
+
+        return $reflection->isFinal() || ($reflection->isInstantiable() && $reflection->isSubclassOf(Model::class))
+            ? $resource->resolveType($reflection->isSubclassOf(Model::class) ? new $class() : $reflection->newInstanceWithoutConstructor())
+            : $resource->resolveType();
+    }
+
+    /**
+     * The class of the records: the resource's `$model`, or else what its attributes() takes.
+     *
+     * @return class-string|null
+     */
+    private function recordClass(Resource $resource): string | null
+    {
+        $class = $resource->getModel();
+
+        if ($class === '' && method_exists($resource, 'attributes')) {
+            $type = (new ReflectionMethod($resource, 'attributes')->getParameters()[0] ?? null)?->getType();
+            $class = $type instanceof ReflectionNamedType ? $type->getName() : '';
+        }
+
+        return class_exists($class) && ! enum_exists($class) ? $class : null;
+    }
+
+    /**
+     * Whether a relationship holds many records, going by the return type of the model's method. Null when that
+     * doesn't tell.
+     */
+    private function isToMany(Resource $resource, string $relationship): bool | null
+    {
+        $class = $this->recordClass($resource);
+
+        if ($class === null || ! method_exists($class, $relationship)) {
+            return null;
+        }
+
+        $type = new ReflectionMethod($class, $relationship)->getReturnType();
+
+        if (! $type instanceof ReflectionNamedType) {
+            return null;
+        }
+
+        foreach ([HasMany::class, BelongsToMany::class, HasManyThrough::class, MorphMany::class] as $toMany) {
+            if (is_a($type->getName(), $toMany, true)) {
+                return true;
             }
         }
 
-        return $properties;
+        foreach ([BelongsTo::class, HasOne::class, HasOneThrough::class, MorphOne::class] as $toOne) {
+            if (is_a($type->getName(), $toOne, true)) {
+                return false;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Turn the shorthands and classes in a definition, at any depth, into OpenAPI.
+     *
+     * @param array<string, mixed>|string $definition
+     *
+     * @return array<string, mixed>
+     */
+    private function normalize(array | string $definition): array
+    {
+        if (is_string($definition)) {
+            return $this->typeToOpenApi($definition);
+        }
+
+        if (isset($definition['properties'])) {
+            $definition['properties'] = array_map($this->normalize(...), $definition['properties']);
+        }
+
+        foreach (['items', 'additionalProperties'] as $keyword) {
+            if (isset($definition[$keyword]) && ! is_bool($definition[$keyword])) {
+                $definition[$keyword] = $this->normalize($definition[$keyword]);
+            }
+        }
+
+        foreach (['anyOf', 'oneOf'] as $keyword) {
+            if (isset($definition[$keyword])) {
+                $definition[$keyword] = array_map($this->normalize(...), $definition[$keyword]);
+            }
+        }
+
+        return $definition;
     }
 
     /**
@@ -429,6 +626,18 @@ final class SchemaBuilder
      */
     private function typeToOpenApi(string $type): array
     {
+        if (str_starts_with($type, '?')) {
+            return $this->nullable($this->typeToOpenApi(mb_substr($type, 1)));
+        }
+
+        if (is_subclass_of($type, Resource::class)) {
+            return ['$ref' => "#/components/schemas/{$this->schemaName($type)}"];
+        }
+
+        if (enum_exists($type)) {
+            return $this->enumToOpenApi($type);
+        }
+
         return match ($type) {
             'string' => ['type' => 'string'],
             'integer', 'int' => ['type' => 'integer'],
@@ -440,6 +649,26 @@ final class SchemaBuilder
             'datetime' => ['type' => 'string', 'format' => 'date-time'],
             default => ['type' => 'string'],
         };
+    }
+
+    /**
+     * @param array<string, mixed> $schema
+     *
+     * @return array<string, mixed>
+     */
+    private function nullable(array $schema): array
+    {
+        if (! isset($schema['type'])) {
+            return Schema::nullable($schema);
+        }
+
+        $schema['type'] = [$schema['type'], 'null'];
+
+        if (isset($schema['enum'])) {
+            $schema['enum'][] = null;
+        }
+
+        return $schema;
     }
 
     /**

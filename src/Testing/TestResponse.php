@@ -4,6 +4,9 @@ declare(strict_types = 1);
 
 namespace BlueBeetle\ApiToolkit\Testing;
 
+use BlueBeetle\ApiToolkit\OpenApi\SchemaBuilder;
+use BlueBeetle\ApiToolkit\OpenApi\SchemaValidator;
+use BlueBeetle\ApiToolkit\Resources\Resource;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\Constraint\StringContains;
 
@@ -109,6 +112,41 @@ class TestResponse extends \Illuminate\Testing\TestResponse
         }
 
         Assert::assertTrue($found, "No validation error found for field [{$field}] with message [{$message}].");
+
+        return $this;
+    }
+
+    /**
+     * Assert that each record in `data`, and in `included`, has exactly the fields its resource's schema() declares,
+     * of the types it declares. Pass `wrapped: false` for records without a type or an id.
+     *
+     * @param class-string<resource> $resource
+     */
+    public function assertMatchesResource(string $resource, bool $wrapped = true): self
+    {
+        $schemas = new SchemaBuilder();
+        $data = $this->json('data');
+
+        Assert::assertNotSame([], app($resource)->schema(), "[{$resource}] declares no schema().");
+        Assert::assertNotEmpty($data, 'There are no records in data to compare.');
+
+        $schema = match (true) {
+            ! $wrapped => $schemas->buildUnwrappedSchema($resource, array_is_list($data)),
+            array_is_list($data) => $schemas->buildListSchema($resource),
+            default => $schemas->buildSingleSchema($resource),
+        };
+
+        $components = $wrapped
+            ? $schemas->components($resource)
+            : array_merge(...array_map($schemas->components(...), $schemas->resourcesIn(app($resource)->schema())), ...[[]]);
+
+        $errors = new SchemaValidator($components)->errors(
+            value: array_intersect_key($this->json(), $schema['properties']),
+            schema: $schema,
+            path: 'response',
+        );
+
+        Assert::assertSame([], $errors, "The response doesn't match [{$resource}].");
 
         return $this;
     }

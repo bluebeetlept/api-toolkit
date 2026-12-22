@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace BlueBeetle\ApiToolkit\OpenApi;
 
+use BlueBeetle\ApiToolkit\OpenApi\Attributes\ApiResource;
 use Illuminate\Support\Str;
 
 final class DocumentBuilder
@@ -131,6 +132,15 @@ final class DocumentBuilder
             ],
         ];
 
+        $this->responses['AuthorizationException'] = [
+            'description' => 'Not allowed',
+            'content' => [
+                'application/vnd.api+json' => [
+                    'schema' => ['$ref' => '#/components/schemas/JsonApiError'],
+                ],
+            ],
+        ];
+
         $this->responses['NotFoundHttpException'] = [
             'description' => 'Resource not found',
             'content' => [
@@ -152,16 +162,10 @@ final class DocumentBuilder
 
     private function processEndpoint(EndpointDefinition $endpoint): void
     {
-        $schemaName = $this->schemaBuilder->schemaName($endpoint->resourceClass);
-
-        if (! isset($this->schemas[$schemaName])) {
-            $this->schemas[$schemaName] = $this->schemaBuilder->buildResourceSchema($endpoint->resourceClass);
-        }
-
         $this->registerTag($endpoint);
 
         foreach ($endpoint->httpMethods as $httpMethod) {
-            $operation = $this->buildOperation($endpoint, $schemaName, $httpMethod);
+            $operation = $this->buildOperation($endpoint, $httpMethod);
             $path = $this->convertLaravelPathToOpenApi($endpoint->path);
 
             $this->paths[$path] ??= [];
@@ -196,7 +200,7 @@ final class DocumentBuilder
     /**
      * @return array<string, mixed>
      */
-    private function buildOperation(EndpointDefinition $endpoint, string $schemaName, string $httpMethod): array
+    private function buildOperation(EndpointDefinition $endpoint, string $httpMethod): array
     {
         $operation = [];
 
@@ -237,7 +241,7 @@ final class DocumentBuilder
             }
         }
 
-        $operation['responses'] = $this->buildResponses($endpoint, $schemaName, $httpMethod);
+        $operation['responses'] = $this->buildResponses($endpoint, $httpMethod, isset($operation['parameters']));
 
         return $operation;
     }
@@ -245,58 +249,73 @@ final class DocumentBuilder
     /**
      * @return array<string, mixed>
      */
-    private function buildResponses(EndpointDefinition $endpoint, string $schemaName, string $httpMethod): array
+    private function buildResponses(EndpointDefinition $endpoint, string $httpMethod, bool $hasParameters): array
     {
-        $responses = [];
         $method = mb_strtoupper($httpMethod);
+        $responses = [];
 
-        if ($method === 'DELETE') {
-            $responses['204'] = ['description' => 'Resource deleted'];
-        } elseif ($endpoint->isList) {
-            $collectionSchemaName = $schemaName.'Collection';
+        foreach ($endpoint->answers === [] ? [new ApiResource($endpoint->resourceClass)] : $endpoint->answers as $answer) {
+            $status = $answer->status ?? $endpoint->status ?? match (true) {
+                $endpoint->isList => 200,
+                $method === 'POST' => 201,
+                $method === 'DELETE' => 204,
+                default => 200,
+            };
 
-            if (! isset($this->schemas[$collectionSchemaName])) {
-                $this->schemas[$collectionSchemaName] = $this->schemaBuilder->buildCollectionSchema($endpoint->resourceClass);
-            }
-
-            $responses['200'] = [
-                'description' => "Paginated set of `{$schemaName}`",
-                'content' => [
-                    'application/vnd.api+json' => [
-                        'schema' => ['$ref' => "#/components/schemas/{$collectionSchemaName}"],
-                    ],
-                ],
-            ];
-        } else {
-            $singleSchemaName = $schemaName.'Response';
-
-            if (! isset($this->schemas[$singleSchemaName])) {
-                $this->schemas[$singleSchemaName] = $this->schemaBuilder->buildSingleSchema($endpoint->resourceClass);
-            }
-
-            $statusCode = $method === 'POST' ? '201' : '200';
-
-            $responses[$statusCode] = [
-                'description' => "`{$schemaName}`",
-                'content' => [
-                    'application/vnd.api+json' => [
-                        'schema' => ['$ref' => "#/components/schemas/{$singleSchemaName}"],
-                    ],
-                ],
-            ];
+            $responses[(string) $status] ??= $status === 204
+                ? ['description' => $method === 'DELETE' ? 'Resource deleted' : 'No content']
+                : $this->buildAnswer($answer, $endpoint->isList && ! $answer->list);
         }
 
-        if (in_array($method, ['POST', 'PUT', 'PATCH'], true)) {
+        if (in_array($method, ['POST', 'PUT', 'PATCH'], true) || $hasParameters) {
             $responses['422'] = ['$ref' => '#/components/responses/ValidationException'];
         }
 
         $responses['401'] = ['$ref' => '#/components/responses/UnauthorizedException'];
 
-        if (! $endpoint->isList) {
+        if ($endpoint->formRequestClass !== null) {
+            $responses['403'] = ['$ref' => '#/components/responses/AuthorizationException'];
+        }
+
+        if (! $endpoint->isList || str_contains($endpoint->path, '{')) {
             $responses['404'] = ['$ref' => '#/components/responses/NotFoundHttpException'];
         }
 
         return $responses;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function buildAnswer(ApiResource $answer, bool $paginated): array
+    {
+        $name = $this->schemaBuilder->schemaName($answer->resource);
+
+        if ($answer->wrapped) {
+            $this->schemas += $this->schemaBuilder->components($answer->resource);
+        } else {
+            foreach ($this->schemaBuilder->resourcesIn(app($answer->resource)->schema()) as $resourceClass) {
+                $this->schemas += $this->schemaBuilder->components($resourceClass);
+            }
+        }
+
+        [$suffix, $description, $schema] = match (true) {
+            ! $answer->wrapped => [$answer->list ? 'List' : 'Response', $answer->list ? "List of `{$name}`" : "`{$name}`", fn (): array => $this->schemaBuilder->buildUnwrappedSchema($answer->resource, $answer->list)],
+            $answer->list => ['List', "List of `{$name}`", fn (): array => $this->schemaBuilder->buildListSchema($answer->resource)],
+            $paginated => ['Collection', "Paginated set of `{$name}`", fn (): array => $this->schemaBuilder->buildCollectionSchema($answer->resource)],
+            default => ['Response', "`{$name}`", fn (): array => $this->schemaBuilder->buildSingleSchema($answer->resource)],
+        };
+
+        $this->schemas[$name.$suffix] ??= $schema();
+
+        return [
+            'description' => $description,
+            'content' => [
+                'application/vnd.api+json' => [
+                    'schema' => ['$ref' => "#/components/schemas/{$name}{$suffix}"],
+                ],
+            ],
+        ];
     }
 
     private function generateSummary(EndpointDefinition $endpoint, string $httpMethod): string
