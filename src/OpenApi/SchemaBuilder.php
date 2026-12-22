@@ -290,6 +290,10 @@ final class SchemaBuilder
             'required' => ['data'],
             'properties' => [
                 'data' => ['$ref' => "#/components/schemas/{$schemaName}"],
+                'included' => [
+                    'type' => 'array',
+                    'items' => ['type' => 'object'],
+                ],
             ],
         ];
     }

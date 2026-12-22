@@ -33,7 +33,7 @@ final readonly class ResourceCollection
             'data' => $items->map(fn (mixed $item): array => $resource->toArray($item))->all(),
         ];
 
-        $included = $this->resolveIncluded($items, $resource);
+        $included = (new IncludedResources($resource, $this->request))->for($items);
 
         if ($included !== []) {
             $result['included'] = $included;
@@ -56,50 +56,6 @@ final readonly class ResourceCollection
         }
 
         return Collection::make($this->data);
-    }
-
-    /**
-     * @return list<array<string, mixed>>
-     */
-    private function resolveIncluded(Collection $items, Resource $resource): array
-    {
-        $included = [];
-        $seen = [];
-
-        foreach ($resource->relationships() as $name => $relatedResourceClass) {
-            $relatedResource = app($relatedResourceClass)->withRequest($this->request);
-
-            foreach ($items as $item) {
-                if (! $item instanceof \Illuminate\Database\Eloquent\Model || ! $item->relationLoaded($name)) {
-                    continue;
-                }
-
-                $related = $item->getRelation($name);
-
-                if ($related === null) {
-                    continue;
-                }
-
-                $relatedItems = $related instanceof \Illuminate\Database\Eloquent\Collection
-                    ? $related
-                    : Collection::make([$related]);
-
-                foreach ($relatedItems as $relatedItem) {
-                    $type = $relatedResource->resolveType($relatedItem);
-                    $id = $relatedResource->resolveId($relatedItem);
-                    $key = $type.':'.$id;
-
-                    if (isset($seen[$key])) {
-                        continue;
-                    }
-
-                    $seen[$key] = true;
-                    $included[] = $relatedResource->toArray($relatedItem);
-                }
-            }
-        }
-
-        return $included;
     }
 
     /**

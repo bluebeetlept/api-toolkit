@@ -7,6 +7,7 @@ namespace BlueBeetle\ApiToolkit\Tests\Acceptance\JsonApi;
 use BlueBeetle\ApiToolkit\Http\Response;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Models\Category;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Models\Product;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Models\Tag;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\ProductResource;
 use Illuminate\Support\Facades\Route;
 
@@ -60,6 +61,54 @@ it('includes loaded relationships in response', function () {
     $response->assertStatus(200);
     $response->assertJsonPath('data.relationships.category.data.type', 'categories');
     $response->assertJsonPath('data.relationships.category.data.id', (string) $category->id);
+});
+
+it('returns the related records the request includes, and only those', function (string $include, array $types) {
+    $category = Category::create(['public_id' => 'c1', 'name' => 'Electronics', 'slug' => 'electronics']);
+    $tag = Tag::create(['public_id' => 't1', 'name' => 'Sale']);
+    $product = Product::create(['public_id' => 'p1', 'name' => 'Widget', 'code' => 'W01', 'category_id' => $category->id]);
+    $product->tags()->attach($tag->id);
+
+    $response = $this->getJson('/api/v1/products/p1?include='.$include);
+
+    $response->assertStatus(200);
+
+    expect($response->json('included.*.type'))->toBe($types);
+})->with([
+    'one' => ['category', ['categories']],
+    'a many-to-many one' => ['tags', ['tags']],
+    'several' => ['category,tags', ['categories', 'tags']],
+    'a nested one, which includes the one it starts from' => ['category.parent', ['categories']],
+]);
+
+it('serializes an included record like any other', function () {
+    $category = Category::create(['public_id' => 'c1', 'name' => 'Electronics', 'slug' => 'electronics']);
+    Product::create(['public_id' => 'p1', 'name' => 'Widget', 'code' => 'W01', 'category_id' => $category->id]);
+
+    $response = $this->getJson('/api/v1/products/p1?include=category&fields[categories]=name');
+
+    $response->assertJsonPath('included.0.id', (string) $category->id);
+    $response->assertJsonPath('included.0.attributes', ['name' => 'Electronics']);
+});
+
+it('has no included records when the request asks for none, or for one that is not there', function (string $query) {
+    Product::create(['public_id' => 'p1', 'name' => 'Widget', 'code' => 'W01', 'category_id' => null]);
+
+    $response = $this->getJson('/api/v1/products/p1'.$query);
+
+    $response->assertStatus(200);
+    $response->assertJsonMissingPath('included');
+})->with([
+    'no include' => '',
+    'an empty relationship' => '?include=category',
+    'an unknown relationship' => '?include=secret',
+]);
+
+it('leaves out the loaded relationships when the request asks for none', function () {
+    $category = Category::create(['public_id' => 'c1', 'name' => 'Electronics', 'slug' => 'electronics']);
+    Product::create(['public_id' => 'p1', 'name' => 'Widget', 'code' => 'W01', 'category_id' => $category->id]);
+
+    $this->getJson('/api/v1/products/p1')->assertJsonMissingPath('included');
 });
 
 it('includes self link', function () {
