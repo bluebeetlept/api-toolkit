@@ -13,6 +13,7 @@ use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubLongEnumFormReq
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubNestedFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubProhibitedFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubQueryFormRequest;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubSometimesFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubSplitFormRequest;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Foundation\Http\FormRequest;
@@ -163,5 +164,13 @@ it('takes the type a comment declares for a field only a rule object checks', fu
         ->and($properties['currency_id']['description'])->toBe("The currency's id or ISO code.")
         ->and($properties['currency_id']['examples'])->toBe(['EUR'])
         ->and($properties['tax_id']['type'])->toBe(['string', 'integer', 'null'])
+    ;
+});
+
+it('does not require a field that may be left out', function () {
+    $schema = requestBodySchema(RequestBodyStubSometimesFormRequest::class);
+
+    expect($schema['required'])->toBe(['code'])
+        ->and($schema['properties']['address']['required'])->toBe(['city'])
     ;
 });
