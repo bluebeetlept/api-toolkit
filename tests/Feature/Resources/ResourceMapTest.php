@@ -10,6 +10,7 @@ use BlueBeetle\ApiToolkit\QueryBuilder;
 use BlueBeetle\ApiToolkit\Resources\Resource;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Models\Product;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\ProductResource;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\ProductV2Resource;
 use Illuminate\Http\Request;
 
 afterEach(function () {
@@ -192,3 +193,48 @@ it('returns raw data when model is not mapped and no resource provided', functio
 
     expect($data['data'])->toBe(['raw' => 'data']);
 });
+
+it('uses a map for some paths only on those paths', function () {
+    Resource::map([Product::class => ProductResource::class]);
+    Resource::map([Product::class => ProductV2Resource::class], for: 'v2/*');
+
+    expect(Resource::resolveResourceClass(Product::class, 'v2/products'))->toBe(ProductV2Resource::class)
+        ->and(Resource::resolveResourceClass(Product::class, '/v2/products'))->toBe(ProductV2Resource::class)
+        ->and(Resource::resolveResourceClass(Product::class, 'v1/products'))->toBe(ProductResource::class)
+        ->and(Resource::resolveResourceClass(Product::class))->toBe(ProductResource::class)
+    ;
+});
+
+it('falls back to the map for every path when a path map leaves a model out', function () {
+    Resource::map([Product::class => ProductResource::class]);
+    Resource::map(['App\Models\Category' => 'App\Http\Resources\CategoryResource'], for: 'v2/*');
+
+    expect(Resource::resolveResourceClass(Product::class, 'v2/products'))->toBe(ProductResource::class);
+});
+
+it('forgets the path maps with resetResolvers', function () {
+    Resource::map([Product::class => ProductV2Resource::class], for: 'v2/*');
+
+    Resource::resetResolvers();
+
+    expect(Resource::resolveResourceClass(Product::class, 'v2/products'))->toBeNull();
+});
+
+it('answers each path with its own resource', function (string $path, string $attribute) {
+    Resource::map([Product::class => ProductResource::class], for: 'v1/*');
+    Resource::map([Product::class => ProductV2Resource::class], for: 'v2/*');
+
+    $product = Product::create(['public_id' => 'p1', 'name' => 'Widget', 'code' => 'W01', 'price_in_cents' => 1000, 'featured' => false]);
+
+    $request = Request::create($path);
+
+    $single = (new Response($request))->success($product)->toArray();
+    $list = QueryBuilder::for(Product::class, $request)->paginate()->toArray();
+
+    expect($single['data']['attributes'])->toHaveKey($attribute, 'Widget')
+        ->and($list['data'][0]['attributes'])->toHaveKey($attribute, 'Widget')
+    ;
+})->with([
+    'v1' => ['/v1/products', 'name'],
+    'v2' => ['/v2/products', 'title'],
+]);

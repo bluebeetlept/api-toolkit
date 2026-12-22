@@ -3,7 +3,6 @@
 declare(strict_types = 1);
 
 return [
-
     /*
     |--------------------------------------------------------------------------
     | Pagination
@@ -54,20 +53,22 @@ return [
 
     'openapi' => [
         'title' => env('APP_NAME', 'API'),
-        'version' => '1.0.0',
         'description' => '',
-
-        'output' => [
-            'path' => public_path('openapi.json'),
-            'pretty' => false,
-        ],
+        'pretty' => false,
 
         'servers' => [
             ['url' => env('APP_URL', 'http://localhost')],
         ],
 
-        // The route URIs to document, as Str::is() patterns, e.g. ['api/v1/*']
-        'paths' => ['*'],
+        // The spec files to write, one per API version. `paths` are the route URIs
+        // each covers, as Str::is() patterns, e.g. ['api/v1/*']
+        'documents' => [
+            'v1' => [
+                'version' => '1.0.0',
+                'paths' => ['*'],
+                'output' => public_path('openapi.json'),
+            ],
+        ],
 
         // 'security_schemes' => [
         //     'bearerAuth' => [

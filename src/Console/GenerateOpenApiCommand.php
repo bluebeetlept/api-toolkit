@@ -12,6 +12,7 @@ use Illuminate\Contracts\Config\Repository as Config;
 final class GenerateOpenApiCommand extends Command
 {
     protected $signature = 'api-toolkit:openapi
+        {document? : Only this one of the configured documents, such as v1}
         {--output= : Output file path}
         {--pretty : Pretty print the JSON output}';
 
@@ -19,50 +20,106 @@ final class GenerateOpenApiCommand extends Command
 
     public function handle(RouteScanner $scanner, Config $config): int
     {
-        $endpoints = $scanner->scan();
+        $documents = $this->documents($config);
+        $name = $this->argument('document');
 
-        if ($endpoints === []) {
-            $this->warn('No API Toolkit endpoints found.');
-
-            return self::SUCCESS;
-        }
-
-        $this->info(sprintf('Found %d endpoint(s).', count($endpoints)));
-
-        $openApiConfig = $config->get('api-toolkit.openapi', []);
-
-        $builder = new DocumentBuilder(
-            title: $openApiConfig['title'] ?? config('app.name', 'API'),
-            version: $openApiConfig['version'] ?? '1.0.0',
-            description: $openApiConfig['description'] ?? '',
-            servers: $openApiConfig['servers'] ?? [],
-            securitySchemes: $openApiConfig['security_schemes'] ?? [],
-            security: $openApiConfig['security'] ?? [],
-        );
-
-        $document = $builder->build($endpoints);
-
-        $outputConfig = $openApiConfig['output'] ?? [];
-        $pretty = $this->option('pretty') || (bool) ($outputConfig['pretty'] ?? false);
-        $flags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
-
-        if ($pretty) {
-            $flags |= JSON_PRETTY_PRINT;
-        }
-
-        $json = json_encode($document, $flags);
-        $outputPath = $this->option('output')
-            ?? $outputConfig['path']
-            ?? public_path('openapi.json');
-
-        if (file_put_contents($outputPath, $json) === false) {
-            $this->error("Failed to write to {$outputPath}");
+        if ($documents === []) {
+            $this->error('No OpenAPI documents are configured. List them in api-toolkit.openapi.documents.');
 
             return self::FAILURE;
         }
 
-        $this->info("OpenAPI spec written to {$outputPath}");
+        if ($name !== null) {
+            if (! isset($documents[$name])) {
+                $this->error("No OpenAPI document named [{$name}] is configured.");
+
+                return self::FAILURE;
+            }
+
+            $documents = [$name => $documents[$name]];
+        }
+
+        if ($this->option('output') !== null && count($documents) > 1) {
+            $this->error('Several OpenAPI documents are configured. Name the one to write to --output.');
+
+            return self::FAILURE;
+        }
+
+        foreach ($documents as $document) {
+            if (! $this->generate($scanner, $document)) {
+                return self::FAILURE;
+            }
+        }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * The configured documents, by name, each on top of the settings they share.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function documents(Config $config): array
+    {
+        /** @var array<string, mixed> $shared */
+        $shared = $config->get('api-toolkit.openapi', []);
+
+        /** @var array<string, array<string, mixed>> $documents */
+        $documents = $shared['documents'] ?? [];
+
+        unset($shared['documents']);
+
+        foreach ($documents as $name => $document) {
+            $documents[$name] = [
+                'title' => $config->get('app.name', 'API'),
+                'output' => public_path("openapi.{$name}.json"),
+                ...$shared,
+                ...$document,
+            ];
+        }
+
+        return $documents;
+    }
+
+    /**
+     * @param array<string, mixed> $document
+     */
+    private function generate(RouteScanner $scanner, array $document): bool
+    {
+        $endpoints = $scanner->scan($document['paths'] ?? ['*']);
+        $outputPath = $this->option('output') ?? $document['output'];
+
+        if ($endpoints === []) {
+            $this->warn("No API Toolkit endpoints found. Nothing written to {$outputPath}");
+
+            return true;
+        }
+
+        $this->info(sprintf('Found %d endpoint(s).', count($endpoints)));
+
+        $builder = new DocumentBuilder(
+            title: $document['title'],
+            version: $document['version'] ?? '1.0.0',
+            description: $document['description'] ?? '',
+            servers: $document['servers'] ?? [],
+            securitySchemes: $document['security_schemes'] ?? [],
+            security: $document['security'] ?? [],
+        );
+
+        $flags = JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE;
+
+        if ($this->option('pretty') || (bool) ($document['pretty'] ?? false)) {
+            $flags |= JSON_PRETTY_PRINT;
+        }
+
+        if (file_put_contents($outputPath, json_encode($builder->build($endpoints), $flags)) === false) {
+            $this->error("Failed to write to {$outputPath}");
+
+            return false;
+        }
+
+        $this->info("OpenAPI spec written to {$outputPath}");
+
+        return true;
     }
 }
