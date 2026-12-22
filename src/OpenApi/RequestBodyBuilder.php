@@ -21,7 +21,8 @@ use Throwable;
 
 /**
  * Describes a form request's body from its validation rules: dotted keys become nested objects, `*` keys become
- * arrays, and a comment above a rule supplies its description and `@example`.
+ * arrays, and a comment above a rule supplies its description, `@example` and, for a field only a rule object checks,
+ * `@var`.
  *
  * @phpstan-type RuleNode array{rules: list<mixed>, children: array<array-key, mixed>}
  */
@@ -163,7 +164,13 @@ final class RequestBodyBuilder
     {
         $root = ['rules' => [], 'children' => []];
 
+        $prohibited = array_keys(array_filter($rules, fn (mixed $fieldRules): bool => in_array('prohibited', $this->normalize($fieldRules), true)));
+
         foreach ($rules as $field => $fieldRules) {
+            if ($this->isProhibited((string) $field, $prohibited)) {
+                continue;
+            }
+
             $node = &$root;
 
             foreach (explode('.', (string) $field) as $segment) {
@@ -182,6 +189,22 @@ final class RequestBodyBuilder
     /**
      * @return list<mixed>
      */
+    /**
+     * A field the request never accepts, nor anything under it, has no place in the request body.
+     *
+     * @param list<int|string> $prohibited
+     */
+    private function isProhibited(string $field, array $prohibited): bool
+    {
+        foreach ($prohibited as $prohibitedField) {
+            if ($field === (string) $prohibitedField || str_starts_with($field, $prohibitedField.'.')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private function normalize(mixed $fieldRules): array
     {
         if (is_string($fieldRules)) {
@@ -196,8 +219,8 @@ final class RequestBodyBuilder
     }
 
     /**
-     * @param RuleNode                                                     $node
-     * @param array<string, array{description?: string, example?: string}> $comments
+     * @param RuleNode                                                                    $node
+     * @param array<string, array{description?: string, example?: string, type?: string}> $comments
      *
      * @return array<string, mixed>
      */
@@ -230,7 +253,7 @@ final class RequestBodyBuilder
 
         $schema = $this->applyEnum($schema, $node['rules']);
         $schema = $this->applyConstraints($schema, $rules);
-        $schema = $this->applyComment($schema, $comments[$path] ?? [], $this->conditionsFor($rules));
+        $schema = $this->applyComment($schema, $comments[$path] ?? [], $this->conditionsFor($rules), in_array('nullable', $this->ruleStrings($rules), true));
 
         if (in_array('nullable', $rules, true) && isset($schema['type']) && is_string($schema['type'])) {
             $schema['type'] = [$schema['type'], 'null'];
@@ -470,18 +493,45 @@ final class RequestBodyBuilder
     }
 
     /**
-     * @param array<string, mixed>                          $schema
-     * @param array{description?: string, example?: string} $comment
-     * @param list<string>                                  $conditions
+     * The type a comment declares (`@var string|integer`), for a field only a rule object can check; a field that may
+     * be null stays nullable.
+     *
+     * @param array<string, mixed> $schema
+     * @param list<string>         $types
      *
      * @return array<string, mixed>
      */
-    private function applyComment(array $schema, array $comment, array $conditions): array
+    private function applyDeclaredType(array $schema, array $types, bool $nullable): array
+    {
+        $types = array_values(array_filter(array_map('trim', $types), static fn (string $type): bool => $type !== ''));
+        $current = (array) ($schema['type'] ?? []);
+
+        if (($nullable || in_array('null', $current, true)) && ! in_array('null', $types, true)) {
+            $types[] = 'null';
+        }
+
+        $schema['type'] = count($types) === 1 ? $types[0] : $types;
+
+        return $schema;
+    }
+
+    /**
+     * @param array<string, mixed>                                         $schema
+     * @param array{description?: string, example?: string, type?: string} $comment
+     * @param list<string>                                                 $conditions
+     *
+     * @return array<string, mixed>
+     */
+    private function applyComment(array $schema, array $comment, array $conditions, bool $nullable = false): array
     {
         $description = mb_trim(implode(' ', array_filter([$comment['description'] ?? null, ...$conditions])));
 
         if ($description !== '') {
             $schema['description'] = $description;
+        }
+
+        if (isset($comment['type']) && $comment['type'] !== '') {
+            $schema = $this->applyDeclaredType($schema, explode('|', $comment['type']), $nullable);
         }
 
         if (isset($comment['example'])) {
@@ -514,7 +564,7 @@ final class RequestBodyBuilder
      *
      * @param class-string $formRequestClass
      *
-     * @return array<string, array{description?: string, example?: string}>
+     * @return array<string, array{description?: string, example?: string, type?: string}>
      */
     private function ruleComments(string $formRequestClass): array
     {
@@ -543,7 +593,7 @@ final class RequestBodyBuilder
     }
 
     /**
-     * @return array<string, array{description?: string, example?: string}>
+     * @return array<string, array{description?: string, example?: string, type?: string}>
      */
     private function commentsIn(string $source): array
     {
@@ -562,6 +612,8 @@ final class RequestBodyBuilder
 
                 if (str_starts_with($line, '@example')) {
                     $comment['example'] = mb_trim(mb_substr($line, mb_strlen('@example')));
+                } elseif (str_starts_with($line, '@type')) {
+                    $comment['type'] = mb_trim(mb_substr($line, mb_strlen('@type')));
                 } elseif ($line !== '' && ! str_starts_with($line, '@')) {
                     $description[] = $line;
                 }

@@ -11,6 +11,7 @@ use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubChildFormReques
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubContextFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubLongEnumFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubNestedFormRequest;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubProhibitedFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubQueryFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubSplitFormRequest;
 use Illuminate\Foundation\Auth\User;
@@ -145,4 +146,22 @@ it('describes the query parameters a request validates, with the comments above 
 
 it('describes no query parameters for a request without query rules', function () {
     expect((new RequestBodyBuilder())->queryParameters(RequestBodyStubNestedFormRequest::class))->toBe([]);
+});
+
+it('leaves out the fields a request never accepts, and everything under them', function () {
+    $properties = requestBodySchema(RequestBodyStubProhibitedFormRequest::class)['properties'];
+
+    expect($properties)->toHaveKeys(['name', 'supplier_id'])
+        ->and($properties)->not->toHaveKeys(['date', 'transport'])
+    ;
+});
+
+it('takes the type a comment declares for a field only a rule object checks', function () {
+    $properties = requestBodySchema(RequestBodyStubProhibitedFormRequest::class)['properties'];
+
+    expect($properties['currency_id']['type'])->toBe(['string', 'integer'])
+        ->and($properties['currency_id']['description'])->toBe("The currency's id or ISO code.")
+        ->and($properties['currency_id']['examples'])->toBe(['EUR'])
+        ->and($properties['tax_id']['type'])->toBe(['string', 'integer', 'null'])
+    ;
 });
