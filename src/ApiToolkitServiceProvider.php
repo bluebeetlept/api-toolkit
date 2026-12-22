@@ -21,11 +21,9 @@ final class ApiToolkitServiceProvider extends ServiceProvider
 
         ConfigureExceptionHandler::bind($this->app);
 
-        $this->app->singleton(Response::class, function () {
-            return new Response(
-                request: $this->app->make(Request::class),
-            );
-        });
+        $this->app->singleton(Response::class, static fn (): Response => new Response(
+            request: static fn (): Request => request(),
+        ));
 
         $this->app->singleton(PageParser::class, function () {
             return new PageParser(

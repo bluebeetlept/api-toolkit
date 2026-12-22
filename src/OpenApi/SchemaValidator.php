@@ -4,8 +4,10 @@ declare(strict_types = 1);
 
 namespace BlueBeetle\ApiToolkit\OpenApi;
 
+use stdClass;
+
 /**
- * Compares decoded JSON with the schemas the SchemaBuilder writes. It is stricter than OpenAPI in one way: an object
+ * Compares JSON, decoded with its objects as stdClass, with the schemas the SchemaBuilder writes. It is stricter than OpenAPI in one way: an object
  * that lists its properties may have no others.
  */
 final readonly class SchemaValidator
@@ -53,13 +55,11 @@ final readonly class SchemaValidator
             return [sprintf('%s: %s is not one of its values', $path, $this->describe($value))];
         }
 
-        if (! is_array($value)) {
-            return [];
-        }
-
-        return isset($schema['items'])
-            ? $this->itemErrors($value, $schema['items'], $path)
-            : $this->propertyErrors($value, $schema, $path);
+        return match (true) {
+            is_array($value) => $this->itemErrors($value, $schema['items'] ?? [], $path),
+            $value instanceof stdClass => $this->propertyErrors(get_object_vars($value), $schema, $path),
+            default => [],
+        };
     }
 
     /**
@@ -138,8 +138,6 @@ final readonly class SchemaValidator
     }
 
     /**
-     * An empty JSON object decodes to the same empty array as an empty list, so it passes for either.
-     *
      * @param list<string> $types
      */
     private function hasType(mixed $value, array $types): bool
@@ -150,16 +148,18 @@ final readonly class SchemaValidator
             'number' => is_int($value) || is_float($value),
             'boolean' => is_bool($value),
             'null' => $value === null,
-            'array' => is_array($value) && array_is_list($value),
-            'object' => is_array($value) && ($value === [] || ! array_is_list($value)),
+            'array' => is_array($value),
+            'object' => $value instanceof stdClass,
             default => true,
         });
     }
 
     private function describe(mixed $value): string
     {
-        return is_array($value)
-            ? (array_is_list($value) ? 'array' : 'object')
-            : gettype($value).' '.json_encode($value);
+        return match (true) {
+            is_array($value) => 'array',
+            $value instanceof stdClass => 'object',
+            default => gettype($value).' '.json_encode($value),
+        };
     }
 }

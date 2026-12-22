@@ -38,13 +38,13 @@ beforeEach(function () {
 it('serializes whichever model it is given through that model resource', function () {
     $category = ($this->category)();
 
-    expect($this->morph->toArray($category))->toBe(new CategoryResource()->toArray($category));
+    expect($this->morph->toArray($category))->toEqual(new CategoryResource()->toArray($category));
 });
 
 it('serializes a different model through a different resource', function () {
     $product = ($this->product)();
 
-    expect($this->morph->toArray($product))->toBe(new ProductResource()->toArray($product));
+    expect($this->morph->toArray($product))->toEqual(new ProductResource()->toArray($product));
 });
 
 it('gives each model the type its own resource would', function () {

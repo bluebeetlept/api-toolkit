@@ -11,6 +11,7 @@ use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\SchemaStubProductResource;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\StubResource;
 use Illuminate\Http\JsonResponse;
 use PHPUnit\Framework\AssertionFailedError;
+use stdClass;
 
 function makeTestResponse(array $data, int $status = 200): TestResponse
 {
@@ -190,15 +191,15 @@ function makeSchemaStubProduct(array $attributes = []): array
         'attributes' => [
             'name' => 'Widget',
             'status' => 'active',
-            'price' => ['type' => 'prices', 'id' => '100', 'attributes' => ['cents' => 100], 'relationships' => [], 'links' => [], 'meta' => []],
+            'price' => ['type' => 'prices', 'id' => '100', 'attributes' => ['cents' => 100], 'relationships' => new stdClass(), 'links' => new stdClass(), 'meta' => new stdClass()],
             'old_price' => null,
             'names' => ['en' => 'Widget'],
             'sizes' => [['label' => 'L', 'width' => 1.5]],
             ...$attributes,
         ],
         'relationships' => ['tags' => ['data' => [['type' => 'tags', 'id' => '1']]]],
-        'links' => [],
-        'meta' => [],
+        'links' => new stdClass(),
+        'meta' => new stdClass(),
     ];
 }
 
@@ -224,6 +225,8 @@ it('fails assertMatchesResource', function (array $response, string $resource, s
     yield 'on a missing field' => [['data' => $without], SchemaStubProductResource::class, "The response doesn't match"];
 
     yield 'on an included record' => [['data' => makeSchemaStubProduct(), 'included' => [['type' => 'tags', 'id' => '1', 'attributes' => ['name' => 1]]]], SchemaStubProductResource::class, "The response doesn't match"];
+
+    yield 'on a list for an empty object' => [['data' => [...makeSchemaStubProduct(), 'meta' => []]], SchemaStubProductResource::class, "The response doesn't match"];
 
     yield 'without records' => [['data' => []], SchemaStubProductResource::class, 'There are no records'];
 

@@ -235,3 +235,18 @@ it('merges response-level meta', function () {
     $response->assertStatus(200);
     $response->assertJsonPath('meta.request_id', 'req-123');
 });
+
+it('answers each request with its own fields', function () {
+    Product::create(['public_id' => 'p1', 'name' => 'Widget', 'code' => 'W01']);
+
+    $this->getJson('/api/v1/products/p1?fields[products]=name')->assertJsonMissingPath('data.attributes.code');
+    $this->getJson('/api/v1/products/p1')->assertJsonPath('data.attributes.code', 'W01');
+});
+
+it('writes what is empty as an object', function () {
+    Product::create(['public_id' => 'p1', 'name' => 'Widget', 'code' => 'W01']);
+
+    $content = (string) $this->getJson('/api/v1/unloaded-products/p1?fields[products]=none')->getContent();
+
+    expect($content)->toContain('"attributes":{}', '"relationships":{}');
+});

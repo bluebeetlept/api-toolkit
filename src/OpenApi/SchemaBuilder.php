@@ -36,7 +36,7 @@ final class SchemaBuilder
         $pending = [$resourceClass];
 
         while ($pending !== []) {
-            $class = array_shift($pending);
+            $class = $this->shown(array_shift($pending));
             $name = $this->schemaName($class);
 
             if (isset($schemas[$name])) {
@@ -61,7 +61,7 @@ final class SchemaBuilder
      */
     public function buildResourceSchema(string $resourceClass): array
     {
-        $resource = app($resourceClass);
+        $resource = app($this->shown($resourceClass));
         $attributesSchema = $this->buildAttributesSchema($resource);
         $relationshipsSchema = $this->buildRelationshipsSchema($resource);
 
@@ -142,7 +142,7 @@ final class SchemaBuilder
                 'type' => 'object',
                 'required' => ['type', 'id'],
                 'properties' => [
-                    'type' => $this->typeSchema(app($relatedResourceClass)),
+                    'type' => $this->typeSchema(app($this->shown($relatedResourceClass))),
                     'id' => ['type' => 'string'],
                 ],
             ];
@@ -377,6 +377,20 @@ final class SchemaBuilder
     }
 
     /**
+     * The schema of an answer whose `data` can also be null.
+     *
+     * @param array<string, mixed> $answer
+     *
+     * @return array<string, mixed>
+     */
+    public function nullableData(array $answer): array
+    {
+        $answer['properties']['data'] = Schema::nullable($answer['properties']['data']);
+
+        return $answer;
+    }
+
+    /**
      * Build a JSON:API error response schema.
      *
      * @return array<string, mixed>
@@ -415,7 +429,21 @@ final class SchemaBuilder
      */
     public function schemaName(string $resourceClass): string
     {
-        return str_replace('Resource', '', class_basename($resourceClass));
+        return str_replace('Resource', '', class_basename($this->shown($resourceClass)));
+    }
+
+    /**
+     * The resource whose records a resource shows: the one it stands for, or else itself.
+     *
+     * @param class-string<resource> $resourceClass
+     *
+     * @return class-string<resource>
+     */
+    private function shown(string $resourceClass): string
+    {
+        $standsFor = app($resourceClass)->standsFor();
+
+        return $standsFor === [] ? $resourceClass : $this->shown(array_first($standsFor));
     }
 
     /**

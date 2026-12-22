@@ -34,9 +34,9 @@ it('serializes a model to JSON:API resource object', function () {
     expect($result['id'])->toBe('abc-123');
     expect($result['attributes']['name'])->toBe('Widget');
     expect($result['attributes']['code'])->toBe('W01');
-    expect($result['relationships'])->toBe([]);
-    expect($result['links'])->toBe([]);
-    expect($result['meta'])->toBe([]);
+    expect($result['relationships'])->toEqual(new stdClass());
+    expect($result['links'])->toEqual(new stdClass());
+    expect($result['meta'])->toEqual(new stdClass());
 });
 
 it('returns null when model is null', function () {
@@ -179,7 +179,7 @@ it('has no self link when self returns null', function () {
 
     $result = $resource->toArray($model);
 
-    expect($result['links'])->toBe([]);
+    expect($result['links'])->toEqual(new stdClass());
 });
 
 it('has only additional links when self is not defined', function () {
