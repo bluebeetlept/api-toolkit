@@ -163,8 +163,10 @@ final class SuccessResponse implements \Illuminate\Contracts\Support\Responsable
             return;
         }
 
+        $includes = (new IncludeParser())->parse($this->request);
+
         $missing = array_values(array_filter(
-            (new IncludeParser())->parse($this->request),
+            $includes,
             fn (string $name): bool => ! $this->data->relationLoaded($name),
         ));
 
@@ -176,7 +178,7 @@ final class SuccessResponse implements \Illuminate\Contracts\Support\Responsable
             ]);
         }
 
-        $this->data->loadMissing($missing);
+        $this->data->loadMissing($resource->eagerLoads($includes));
     }
 
     /**

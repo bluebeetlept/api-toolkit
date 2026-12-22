@@ -221,6 +221,56 @@ class Resource
     }
 
     /**
+     * Define the relationships the attributes read, loaded together with the resource and wherever it is included.
+     * Give a name, or a name with a closure constraining its query, as in Eloquent's own with().
+     *
+     * @return array<int|string, Closure|string>
+     */
+    public function with(): array
+    {
+        return [];
+    }
+
+    /**
+     * The relationships to load for a request's includes: the includes themselves, and those that this resource and
+     * the included ones read.
+     *
+     * @param list<string> $includes
+     *
+     * @return array<int|string, Closure|string>
+     */
+    final public function eagerLoads(array $includes): array
+    {
+        $loads = [...$includes, ...$this->with()];
+
+        foreach ($includes as $include) {
+            $resource = $this;
+            $path = '';
+
+            foreach (explode('.', $include) as $name) {
+                $resourceClass = $resource->relationships()[$name] ?? null;
+
+                if ($resourceClass === null) {
+                    break;
+                }
+
+                $resource = app($resourceClass);
+                $path .= $name.'.';
+
+                foreach ($resource->with() as $key => $value) {
+                    if ($value instanceof Closure) {
+                        $loads[$path.$key] = $value;
+                    } else {
+                        $loads[] = $path.$value;
+                    }
+                }
+            }
+        }
+
+        return $loads;
+    }
+
+    /**
      * Define the allowed filters for this resource.
      *
      * @return array<string, class-string<Filter>|Filter>
