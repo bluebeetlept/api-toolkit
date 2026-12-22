@@ -112,7 +112,7 @@ final class RequestBodyBuilder
             $parameter = [
                 'name' => isset($node['children']['*']) ? "{$name}[]" : (string) $name,
                 'in' => 'query',
-                'required' => in_array('required', $this->ruleStrings($node['rules']), true),
+                'required' => $this->isRequired($node['rules']),
             ];
 
             if (is_string($description) && $description !== '') {
@@ -239,7 +239,7 @@ final class RequestBodyBuilder
                 $childPath = $this->childPath($path, (string) $key);
                 $schema['properties'][$key] = $this->openWhenEmpty($this->schemaFor($child, $childPath, $comments));
 
-                if (in_array('required', $this->ruleStrings($child['rules']), true)) {
+                if ($this->isRequired($child['rules'])) {
                     $required[] = (string) $key;
                 }
             }
@@ -277,6 +277,18 @@ final class RequestBodyBuilder
     private function childPath(string $path, string $key): string
     {
         return $path === '' ? $key : "{$path}.{$key}";
+    }
+
+    /**
+     * A field marked `sometimes` may be left out, so `required` only stops it from being sent empty.
+     *
+     * @param list<mixed> $rules
+     */
+    private function isRequired(array $rules): bool
+    {
+        $strings = $this->ruleStrings($rules);
+
+        return in_array('required', $strings, true) && ! in_array('sometimes', $strings, true);
     }
 
     /**
