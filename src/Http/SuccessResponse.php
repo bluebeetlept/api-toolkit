@@ -11,9 +11,11 @@ use BlueBeetle\ApiToolkit\Resources\ResourceCollection;
 use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 final class SuccessResponse implements \Illuminate\Contracts\Support\Responsable
 {
@@ -136,6 +138,8 @@ final class SuccessResponse implements \Illuminate\Contracts\Support\Responsable
 
         $resourceInstance = app($resource)->withRequest($this->request);
 
+        $this->loadIncludes($resourceInstance);
+
         $result = ['data' => $resourceInstance->toArray($this->data)];
 
         $included = (new IncludedResources($resourceInstance, $this->request))->for([$this->data], $this->requestedIncludes());
@@ -145,6 +149,34 @@ final class SuccessResponse implements \Illuminate\Contracts\Support\Responsable
         }
 
         return $this->envelope($result);
+    }
+
+    /**
+     * Load the includes a record is read with, as a list does. What the controller has already loaded needs no check,
+     * and a write answers with that alone, so an include is never refused after the change is made.
+     *
+     * @throws ValidationException when an include is not one the resource allows
+     */
+    private function loadIncludes(Resource $resource): void
+    {
+        if (! $this->data instanceof Model || $this->request === null || ! $this->request->isMethodSafe()) {
+            return;
+        }
+
+        $missing = array_values(array_filter(
+            (new IncludeParser())->parse($this->request),
+            fn (string $name): bool => ! $this->data->relationLoaded($name),
+        ));
+
+        $unknown = array_values(array_diff($missing, $resource->allowedIncludes()));
+
+        if ($unknown !== []) {
+            throw ValidationException::withMessages([
+                'include' => sprintf('The [%s] is not a valid include value.', implode(',', $unknown)),
+            ]);
+        }
+
+        $this->data->loadMissing($missing);
     }
 
     /**

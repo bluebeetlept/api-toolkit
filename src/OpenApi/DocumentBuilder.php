@@ -187,6 +187,12 @@ final class DocumentBuilder
         $this->tags[] = ['name' => $tagName];
     }
 
+    private function takesResourceIncludes(EndpointDefinition $endpoint): bool
+    {
+        return ! $endpoint->isList
+            && ($endpoint->formRequestClass === null || ! $this->requestBodyBuilder->namesIncludes($endpoint->formRequestClass));
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -204,10 +210,12 @@ final class DocumentBuilder
         if (mb_strtoupper($httpMethod) === 'GET') {
             $parameters = [];
 
-            // A parameter the toolkit documents itself (include, page) wins over a request rule of the same name.
+            // A list's own parameters (include, page) win over a request rule of the same name; a single record's
+            // include is the resource's unless its request names others.
             foreach ([
                 ...($endpoint->isList ? $this->schemaBuilder->buildQueryParameters($endpoint->resourceClass) : []),
                 ...($endpoint->formRequestClass === null ? [] : $this->requestBodyBuilder->queryParameters($endpoint->formRequestClass)),
+                ...($this->takesResourceIncludes($endpoint) ? $this->schemaBuilder->buildIncludeParameters($endpoint->resourceClass) : []),
             ] as $parameter) {
                 $parameters[$parameter['name']] ??= $parameter;
             }

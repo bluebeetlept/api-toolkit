@@ -127,6 +127,16 @@ final class RequestBodyBuilder
     }
 
     /**
+     * Whether a request names the includes it allows, none of them included, rather than leaving them to the resource.
+     *
+     * @param class-string $formRequestClass
+     */
+    public function namesIncludes(string $formRequestClass): bool
+    {
+        return $this->rules($formRequestClass, 'GET', 'allowedIncludes') !== null;
+    }
+
+    /**
      * @param class-string $formRequestClass
      *
      * @return array<array-key, mixed>|null

@@ -182,20 +182,7 @@ final class SchemaBuilder
             ];
         }
 
-        $allowedIncludes = $resource->allowedIncludes();
-
-        if ($allowedIncludes !== []) {
-            $parameters[] = [
-                'name' => 'include',
-                'in' => 'query',
-                'required' => false,
-                'schema' => [
-                    'type' => 'string',
-                    'example' => $allowedIncludes[0],
-                ],
-                'description' => 'Include related resources. Comma-separated. Allowed: '.implode(', ', $allowedIncludes),
-            ];
-        }
+        $parameters = [...$parameters, ...$this->buildIncludeParameters($resourceClass)];
 
         $parameters[] = [
             'name' => 'page[number]',
@@ -222,6 +209,35 @@ final class SchemaBuilder
         ];
 
         return $parameters;
+    }
+
+    /**
+     * The `include` parameter naming the relationships a resource allows, if it allows any.
+     *
+     * @param class-string<resource> $resourceClass
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function buildIncludeParameters(string $resourceClass): array
+    {
+        $allowedIncludes = app($resourceClass)->allowedIncludes();
+
+        if ($allowedIncludes === []) {
+            return [];
+        }
+
+        return [
+            [
+                'name' => 'include',
+                'in' => 'query',
+                'required' => false,
+                'schema' => [
+                    'type' => 'string',
+                    'example' => $allowedIncludes[0],
+                ],
+                'description' => 'Include related resources. Comma-separated. Allowed: '.implode(', ', $allowedIncludes),
+            ],
+        ];
     }
 
     /**

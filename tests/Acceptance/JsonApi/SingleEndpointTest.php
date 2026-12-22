@@ -8,6 +8,7 @@ use BlueBeetle\ApiToolkit\Http\Response;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Models\Category;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Models\Product;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Models\Tag;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\NestedIncludeProductResource;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\ProductResource;
 use Illuminate\Support\Facades\Route;
 
@@ -18,6 +19,14 @@ beforeEach(function () {
 
         return $response->success($product, ProductResource::class)->respond();
     })->where('product', '[a-zA-Z0-9-]+');
+
+    Route::match(['GET', 'PATCH'], '/api/v1/unloaded-products/{product}', fn (string $product, Response $response) => $response
+        ->success(Product::where('public_id', $product)->firstOrFail(), ProductResource::class)
+        ->respond());
+
+    Route::get('/api/v1/nested-products/{product}', fn (string $product, Response $response) => $response
+        ->success(Product::where('public_id', $product)->firstOrFail(), NestedIncludeProductResource::class)
+        ->respond());
 });
 
 it('returns a valid JSON:API single resource response', function () {
@@ -78,7 +87,6 @@ it('returns the related records the request includes, and only those', function 
     'one' => ['category', ['categories']],
     'a many-to-many one' => ['tags', ['tags']],
     'several' => ['category,tags', ['categories', 'tags']],
-    'a nested one, which includes the one it starts from' => ['category.parent', ['categories']],
 ]);
 
 it('serializes an included record like any other', function () {
@@ -101,7 +109,6 @@ it('has no included records when the request asks for none, or for one that is n
 })->with([
     'no include' => '',
     'an empty relationship' => '?include=category',
-    'an unknown relationship' => '?include=secret',
 ]);
 
 it('leaves out the loaded relationships when the request asks for none', function () {
@@ -109,6 +116,53 @@ it('leaves out the loaded relationships when the request asks for none', functio
     Product::create(['public_id' => 'p1', 'name' => 'Widget', 'code' => 'W01', 'category_id' => $category->id]);
 
     $this->getJson('/api/v1/products/p1')->assertJsonMissingPath('included');
+});
+
+it('loads the includes a controller has not loaded', function () {
+    $category = Category::create(['public_id' => 'c1', 'name' => 'Electronics', 'slug' => 'electronics']);
+    Product::create(['public_id' => 'p1', 'name' => 'Widget', 'code' => 'W01', 'category_id' => $category->id]);
+
+    $response = $this->getJson('/api/v1/unloaded-products/p1?include=category,tags');
+
+    $response->assertStatus(200);
+
+    expect($response->json('included.*.type'))->toBe(['categories'])
+        ->and(array_keys($response->json('data.relationships')))->toBe(['category', 'tags'])
+    ;
+});
+
+it('refuses an include the resource does not allow', function (string $path, string $include) {
+    Product::create(['public_id' => 'p1', 'name' => 'Widget', 'code' => 'W01']);
+
+    $response = $this->getJson("/api/v1/{$path}/p1?include={$include}");
+
+    $response->assertStatus(422);
+    $response->assertJsonPath('errors.include.0', "The [{$include}] is not a valid include value.");
+})->with([
+    'an unknown one' => ['products', 'secret'],
+    'a relationship left out of its allowed includes' => ['nested-products', 'tags'],
+    'a nested one' => ['products', 'category.products'],
+]);
+
+it('does not load or refuse an include on a write', function () {
+    $category = Category::create(['public_id' => 'c1', 'name' => 'Electronics', 'slug' => 'electronics']);
+    Product::create(['public_id' => 'p1', 'name' => 'Widget', 'code' => 'W01', 'category_id' => $category->id]);
+
+    $response = $this->patchJson('/api/v1/unloaded-products/p1?include=category,secret');
+
+    $response->assertStatus(200);
+    $response->assertJsonMissingPath('included');
+});
+
+it('includes the relationship a nested include starts from', function () {
+    $category = Category::create(['public_id' => 'c1', 'name' => 'Electronics', 'slug' => 'electronics']);
+    Product::create(['public_id' => 'p1', 'name' => 'Widget', 'code' => 'W01', 'category_id' => $category->id]);
+
+    $response = $this->getJson('/api/v1/nested-products/p1?include=category.products');
+
+    $response->assertStatus(200);
+    $response->assertJsonCount(1, 'included');
+    $response->assertJsonPath('included.0.type', 'categories');
 });
 
 it('includes self link', function () {
