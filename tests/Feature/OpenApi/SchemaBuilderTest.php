@@ -88,6 +88,8 @@ it('builds single resource response schema', function () {
     $schema = $builder->buildSingleSchema(OpenApiStubResource::class);
 
     expect($schema['properties']['data']['$ref'])->toBe('#/components/schemas/OpenApiStub');
+    expect($schema['properties']['included']['type'])->toBe('array');
+    expect($schema['required'])->toBe(['data']);
 });
 
 it('builds error schema', function () {

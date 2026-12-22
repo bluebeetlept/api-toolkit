@@ -4,6 +4,8 @@ declare(strict_types = 1);
 
 namespace BlueBeetle\ApiToolkit\Http;
 
+use BlueBeetle\ApiToolkit\Parsers\IncludeParser;
+use BlueBeetle\ApiToolkit\Resources\IncludedResources;
 use BlueBeetle\ApiToolkit\Resources\Resource;
 use BlueBeetle\ApiToolkit\Resources\ResourceCollection;
 use Illuminate\Contracts\Pagination\CursorPaginator;
@@ -136,7 +138,30 @@ final class SuccessResponse implements \Illuminate\Contracts\Support\Responsable
 
         $result = ['data' => $resourceInstance->toArray($this->data)];
 
+        $included = (new IncludedResources($resourceInstance, $this->request))->for([$this->data], $this->requestedIncludes());
+
+        if ($included !== []) {
+            $result['included'] = $included;
+        }
+
         return $this->envelope($result);
+    }
+
+    /**
+     * The relationships the request includes; a nested one (`items.product`) includes the one it starts from.
+     *
+     * @return list<string>
+     */
+    private function requestedIncludes(): array
+    {
+        if ($this->request === null) {
+            return [];
+        }
+
+        return array_map(
+            static fn (string $name): string => explode('.', $name)[0],
+            (new IncludeParser())->parse($this->request),
+        );
     }
 
     /**
