@@ -11,6 +11,7 @@ use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubListFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubMinMaxFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubNestedFormRequest;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubNoIncludesFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubNoRulesMethodRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubObjectRuleFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubOptionalFormRequest;
@@ -19,6 +20,7 @@ use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubShowFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubThrowingFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubTypedFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\OpenApiStubResource;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\ProductResource;
 
 function makeListEndpoint(): EndpointDefinition
 {
@@ -766,6 +768,29 @@ it('adds a list request\'s own query parameters, each name once', function () {
         ->and($parameters->firstWhere('name', 'archived')['description'])->toBe('Only archived stubs (true), or only the others (false).')
     ;
 });
+
+it('documents the includes of a single record from its resource', function (string $method, string | null $formRequest, array $includes) {
+    $document = (new DocumentBuilder(title: 'Test API', version: '1.0.0'))->build([
+        new EndpointDefinition(
+            path: '/api/v1/products/{product}',
+            httpMethods: [$method],
+            resourceClass: ProductResource::class,
+            isList: false,
+            controllerClass: 'App\Controllers\ProductController',
+            methodName: 'show',
+            formRequestClass: $formRequest,
+            routeName: null,
+        ),
+    ]);
+
+    $parameters = collect($document['paths']['/api/v1/products/{product}'][mb_strtolower($method)]['parameters'] ?? []);
+
+    expect($parameters->where('name', 'include')->pluck('description')->all())->toBe($includes);
+})->with([
+    'a read' => ['GET', null, ['Include related resources. Comma-separated. Allowed: category, tags']],
+    'a write' => ['PATCH', null, []],
+    'a read whose request allows none' => ['GET', DocBuilderStubNoIncludesFormRequest::class, []],
+]);
 
 it('documents the includes a single-record request allows', function () {
     $document = (new DocumentBuilder(title: 'Test API', version: '1.0.0'))->build([
