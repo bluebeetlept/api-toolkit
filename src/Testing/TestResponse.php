@@ -141,7 +141,7 @@ class TestResponse extends \Illuminate\Testing\TestResponse
             : array_merge(...array_map($schemas->components(...), $schemas->resourcesIn(app($resource)->schema())), ...[[]]);
 
         $errors = new SchemaValidator($components)->errors(
-            value: array_intersect_key($this->json(), $schema['properties']),
+            value: (object) array_intersect_key(get_object_vars(json_decode((string) $this->baseResponse->getContent())), $schema['properties']),
             schema: $schema,
             path: 'response',
         );

@@ -306,7 +306,11 @@ final class DocumentBuilder
             default => ['Response', "`{$name}`", fn (): array => $this->schemaBuilder->buildSingleSchema($answer->resource)],
         };
 
-        $this->schemas[$name.$suffix] ??= $schema();
+        if ($answer->nullable) {
+            $suffix = "Nullable{$suffix}";
+        }
+
+        $this->schemas[$name.$suffix] ??= $answer->nullable ? $this->schemaBuilder->nullableData($schema()) : $schema();
 
         return [
             'description' => $description,

@@ -5,6 +5,7 @@ declare(strict_types = 1);
 namespace BlueBeetle\ApiToolkit\Resources;
 
 use BadMethodCallException;
+use BlueBeetle\ApiToolkit\OpenApi\Schema;
 use BlueBeetle\ApiToolkit\Parsers\FieldParser;
 use BlueBeetle\ApiToolkit\Parsers\Filters\Filter;
 use Closure;
@@ -12,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use RuntimeException;
+use stdClass;
 
 /**
  * @template TModel
@@ -171,7 +173,7 @@ class Resource
         $delegate = $this->delegateFor($model);
 
         if ($delegate !== null) {
-            return $delegate->toArray($model);
+            return $delegate->toArray($delegate->recordOf($this, $model));
         }
 
         if (! method_exists($this, 'attributes')) {
@@ -190,11 +192,22 @@ class Resource
         return [
             'type' => $type,
             'id' => $this->resolveId($model),
-            'attributes' => $attributes,
-            'relationships' => $this->resolveRelationships($model),
-            'links' => $this->resolveLinks($model),
-            'meta' => $this->resolveMeta($model),
+            'attributes' => $this->asObject($this->withEmptyObjects($attributes)),
+            'relationships' => $this->asObject($this->resolveRelationships($model)),
+            'links' => $this->asObject($this->resolveLinks($model)),
+            'meta' => $this->asObject($this->resolveMeta($model)),
         ];
+    }
+
+    /**
+     * Name the relationship and the resource this one stands for, when its record only leads to the one to show, as a
+     * row linking a product to a supplier does. The other resource then gives the type, the id and everything else.
+     *
+     * @return array<string, class-string<resource>>
+     */
+    public function standsFor(): array
+    {
+        return [];
     }
 
     /**
@@ -231,7 +244,7 @@ class Resource
      */
     public function with(): array
     {
-        return [];
+        return array_keys($this->standsFor());
     }
 
     /**
@@ -244,7 +257,7 @@ class Resource
      */
     final public function eagerLoads(array $includes): array
     {
-        $loads = [...$includes, ...$this->with()];
+        $loads = [...$includes, ...$this->ownLoads()];
 
         foreach ($includes as $include) {
             $resource = $this;
@@ -260,13 +273,7 @@ class Resource
                 $resource = app($resourceClass);
                 $path .= $name.'.';
 
-                foreach ($resource->with() as $key => $value) {
-                    if ($value instanceof Closure) {
-                        $loads[$path.$key] = $value;
-                    } else {
-                        $loads[] = $path.$value;
-                    }
-                }
+                $loads = [...$loads, ...$this->prefixed($path, $resource->ownLoads())];
             }
         }
 
@@ -325,7 +332,7 @@ class Resource
         $delegate = $this->delegateFor($model);
 
         if ($delegate !== null) {
-            return $delegate->resolveType($model);
+            return $delegate->resolveType($delegate->recordOf($this, $model));
         }
 
         if ($this->type !== '') {
@@ -353,6 +360,14 @@ class Resource
 
     public function resolveId($model): string
     {
+        if ($this->standsFor() !== []) {
+            $delegate = $this->delegateFor($model);
+
+            if ($delegate !== null) {
+                return $delegate->resolveId($delegate->recordOf($this, $model));
+            }
+        }
+
         if (self::$idResolver !== null) {
             return (self::$idResolver)($model, $this->request);
         }
@@ -375,11 +390,15 @@ class Resource
     }
 
     /**
-     * A resource that declares no attributes of its own stands in for a
-     * polymorphic relationship: the model decides which resource renders it.
+     * The resource that renders the record in place of this one: the one it stands for or, for a resource without
+     * attributes of its own, the one the resource map gives the model, as in a polymorphic relationship.
      */
     private function delegateFor(mixed $model): self | null
     {
+        if ($model !== null && $this->standsFor() !== []) {
+            return app(array_first($this->standsFor()))->withRequest($this->request);
+        }
+
         if ($model === null || method_exists($this, 'attributes')) {
             return null;
         }
@@ -391,6 +410,95 @@ class Resource
         }
 
         return app($resourceClass)->withRequest($this->request);
+    }
+
+    /**
+     * The record this resource renders for another one: the related record when that one stands for it, or else the
+     * same record.
+     */
+    private function recordOf(self $standIn, mixed $model): mixed
+    {
+        $relationship = array_key_first($standIn->standsFor());
+
+        if ($relationship === null || ! $model instanceof Model) {
+            return $model;
+        }
+
+        return $model->loadMissing($standIn->ownLoads())->getRelation($relationship);
+    }
+
+    /**
+     * What this resource reads and, when it stands for another one, what that one reads.
+     *
+     * @return array<int|string, Closure|string>
+     */
+    private function ownLoads(): array
+    {
+        $loads = $this->with();
+
+        foreach ($this->standsFor() as $relationship => $resourceClass) {
+            $loads = [...$loads, ...$this->prefixed($relationship.'.', app($resourceClass)->ownLoads())];
+        }
+
+        return $loads;
+    }
+
+    /**
+     * @param array<int|string, Closure|string> $loads
+     *
+     * @return array<int|string, Closure|string>
+     */
+    private function prefixed(string $path, array $loads): array
+    {
+        $prefixed = [];
+
+        foreach ($loads as $key => $value) {
+            if ($value instanceof Closure) {
+                $prefixed[$path.$key] = $value;
+            } else {
+                $prefixed[] = $path.$value;
+            }
+        }
+
+        return $prefixed;
+    }
+
+    /**
+     * JSON has no way to tell that an empty PHP array is an object, and writes it as a list.
+     *
+     * @param array<string, mixed> $values
+     *
+     * @return array<string, mixed>|stdClass
+     */
+    private function asObject(array $values): array | stdClass
+    {
+        return $values === [] ? new stdClass() : $values;
+    }
+
+    /**
+     * An empty attribute the schema declares as an object is one in the JSON too.
+     *
+     * @param array<string, mixed> $attributes
+     *
+     * @return array<string, mixed>
+     */
+    private function withEmptyObjects(array $attributes): array
+    {
+        $empty = array_keys($attributes, [], true);
+
+        if ($empty === []) {
+            return $attributes;
+        }
+
+        $schema = $this->schema();
+
+        foreach ($empty as $name) {
+            if (Schema::isObject($schema[$name] ?? '')) {
+                $attributes[$name] = new stdClass();
+            }
+        }
+
+        return $attributes;
     }
 
     /**

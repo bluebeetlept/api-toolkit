@@ -879,3 +879,16 @@ it('lists a 403 for an endpoint with a form request', function (string | null $f
     'with' => [ScannerStubCreateRequest::class, true],
     'without' => [null, false],
 ]);
+
+it('describes an answer that can be null', function () {
+    $document = new DocumentBuilder()->build([makeAnsweringEndpoint('POST', status: 200, answers: [
+        new ApiResource(SchemaStubProductResource::class, nullable: true),
+    ])]);
+
+    expect($document['paths']['/api/v1/products/{product}']['post']['responses']['200']['content']['application/vnd.api+json']['schema']['$ref'])
+        ->toBe('#/components/schemas/SchemaStubProductNullableResponse')
+    ;
+    expect($document['components']['schemas']['SchemaStubProductNullableResponse']['properties']['data'])
+        ->toBe(['anyOf' => [['$ref' => '#/components/schemas/SchemaStubProduct'], ['type' => 'null']]])
+    ;
+});

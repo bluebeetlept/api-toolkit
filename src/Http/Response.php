@@ -4,13 +4,17 @@ declare(strict_types = 1);
 
 namespace BlueBeetle\ApiToolkit\Http;
 
+use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 final readonly class Response
 {
+    /**
+     * @param (Closure(): Request)|Request|null $request a closure is asked for the current request at each answer
+     */
     public function __construct(
-        private Request | null $request = null,
+        private Closure | Request | null $request = null,
     ) {
     }
 
@@ -24,8 +28,10 @@ final readonly class Response
             resource: $resource,
         );
 
-        if ($this->request !== null) {
-            $response->withRequest($this->request);
+        $request = $this->request instanceof Closure ? ($this->request)() : $this->request;
+
+        if ($request !== null) {
+            $response->withRequest($request);
         }
 
         return $response;

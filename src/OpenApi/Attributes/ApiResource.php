@@ -24,12 +24,14 @@ final readonly class ApiResource
      * @param bool                   $list     whether `data` is a list that isn't paginated
      * @param bool                   $wrapped  whether each record has its type, id and attributes; without them, the
      *                                         record is what the resource's schema() describes and nothing around it
+     * @param bool                   $nullable whether `data` can be null, when there is no record to answer with
      */
     public function __construct(
         public string $resource,
         public int | null $status = null,
         public bool $list = false,
         public bool $wrapped = true,
+        public bool $nullable = false,
     ) {
     }
 }

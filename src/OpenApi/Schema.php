@@ -57,4 +57,19 @@ final class Schema
     {
         return ['anyOf' => [$type, ['type' => 'null']]];
     }
+
+    /**
+     * Whether a type is an object, or an object that can be null.
+     *
+     * @param array<string, mixed>|string $type
+     */
+    public static function isObject(array | string $type): bool
+    {
+        if (is_string($type)) {
+            return in_array($type, ['object', '?object'], true);
+        }
+
+        return in_array('object', (array) ($type['type'] ?? []), true)
+            || array_any($type['anyOf'] ?? [], self::isObject(...));
+    }
 }
