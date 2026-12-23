@@ -167,10 +167,10 @@ it('takes the type a comment declares for a field only a rule object checks', fu
     ;
 });
 
-it('does not require a field that may be left out', function () {
+it('requires the fields that have to be sent, and not those that may be left out', function () {
     $schema = requestBodySchema(RequestBodyStubSometimesFormRequest::class);
 
-    expect($schema['required'])->toBe(['code'])
+    expect($schema['required'])->toBe(['code', 'tags'])
         ->and($schema['properties']['address']['required'])->toBe(['city'])
     ;
 });
