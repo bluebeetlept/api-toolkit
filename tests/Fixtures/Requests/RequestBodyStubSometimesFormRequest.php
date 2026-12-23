@@ -13,6 +13,7 @@ class RequestBodyStubSometimesFormRequest extends FormRequest
         return [
             'name' => ['sometimes', 'required', 'string'],
             'code' => ['required', 'string'],
+            'tags' => ['present', 'array'],
             'address' => ['sometimes', 'required', 'array'],
             'address.city' => ['required', 'string'],
             'address.street' => ['sometimes', 'required', 'string'],

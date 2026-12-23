@@ -291,6 +291,7 @@ final class RequestBodyBuilder
 
     /**
      * A field marked `sometimes` may be left out, so `required` only stops it from being sent empty.
+     * A `present` one has to be sent, even if empty.
      *
      * @param list<mixed> $rules
      */
@@ -298,7 +299,7 @@ final class RequestBodyBuilder
     {
         $strings = $this->ruleStrings($rules);
 
-        return in_array('required', $strings, true) && ! in_array('sometimes', $strings, true);
+        return array_intersect(['required', 'present'], $strings) !== [] && ! in_array('sometimes', $strings, true);
     }
 
     /**
