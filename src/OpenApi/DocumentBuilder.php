@@ -117,6 +117,16 @@ final class DocumentBuilder
         return $document;
     }
 
+    /**
+     * The request methods the built document could not read, with what each one threw.
+     *
+     * @return array<string, string>
+     */
+    public function unreadableRequests(): array
+    {
+        return $this->requestBodyBuilder->unreadable();
+    }
+
     private function registerSharedResponses(): void
     {
         $errorSchema = $this->schemaBuilder->buildErrorSchema();

@@ -6,9 +6,11 @@ namespace BlueBeetle\ApiToolkit\Tests\Feature\Console;
 
 use BlueBeetle\ApiToolkit\Resources\Resource;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Controllers\ScannerStubMappedListController;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Controllers\ScannerStubUnreadableController;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Controllers\StubListController;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Controllers\StubShowController;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Models\Product;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubThrowingFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\ProductResource;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Resources\ProductV2Resource;
 use Illuminate\Support\Facades\Route;
@@ -52,6 +54,25 @@ it('generates openapi.json with default output path', function () {
 
     $content = json_decode(file_get_contents(public_path('openapi.json')), true);
     expect($content['openapi'])->toBe('3.1.0');
+});
+
+it('warns about a request whose rules it cannot read, and still writes the document', function () {
+    registerRoutes();
+    Route::post('/api/v1/products', [ScannerStubUnreadableController::class, '__invoke']);
+
+    $this->artisan('api-toolkit:openapi')
+        ->expectsOutputToContain('Could not read '.DocBuilderStubThrowingFormRequest::class.'::rules(), so its fields are left out: Cannot instantiate')
+        ->assertSuccessful()
+    ;
+
+    $content = json_decode(file_get_contents(public_path('openapi.json')), true);
+    expect($content['paths']['/api/v1/products']['post'])->not->toHaveKey('requestBody');
+});
+
+it('does not warn when every request can be read', function () {
+    registerRoutes();
+
+    $this->artisan('api-toolkit:openapi')->doesntExpectOutputToContain('Could not read')->assertSuccessful();
 });
 
 it('generates to custom output path', function () {
