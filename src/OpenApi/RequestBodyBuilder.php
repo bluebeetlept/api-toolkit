@@ -39,6 +39,11 @@ final class RequestBodyBuilder
     private static Closure | null $preparer = null;
 
     /**
+     * @var array<string, string>
+     */
+    private array $unreadable = [];
+
+    /**
      * Rules often reach for context only a real request carries, such as the authenticated user or the tenant it
      * belongs to. Give requests a stand-in for it here, before their rules are read.
      *
@@ -127,6 +132,17 @@ final class RequestBodyBuilder
     }
 
     /**
+     * The request methods that threw when read, such as `CreateOrderRequest::rules()`, with what each one threw. Their
+     * fields are missing from the document.
+     *
+     * @return array<string, string>
+     */
+    public function unreadable(): array
+    {
+        return $this->unreadable;
+    }
+
+    /**
      * Whether a request names the includes it allows, none of them included, rather than leaving them to the resource.
      *
      * @param class-string $formRequestClass
@@ -158,7 +174,9 @@ final class RequestBodyBuilder
             }
 
             $rules = $container->call([$request, $method]);
-        } catch (Throwable) {
+        } catch (Throwable $exception) {
+            $this->unreadable["{$formRequestClass}::{$method}()"] = $exception->getMessage() !== '' ? $exception->getMessage() : $exception::class;
+
             return null;
         }
 

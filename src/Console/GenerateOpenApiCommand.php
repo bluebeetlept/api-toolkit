@@ -120,6 +120,10 @@ final class GenerateOpenApiCommand extends Command
 
         $this->info("OpenAPI spec written to {$outputPath}");
 
+        foreach ($builder->unreadableRequests() as $method => $reason) {
+            $this->warn("Could not read {$method}, so its fields are left out: {$reason}");
+        }
+
         return true;
     }
 }
