@@ -174,7 +174,7 @@ final class SchemaBuilder
      *
      * @return list<array<string, mixed>>
      */
-    public function buildQueryParameters(string $resourceClass): array
+    public function buildQueryParameters(string $resourceClass, bool $hasPageNumber = true, bool $hasPageCursor = true): array
     {
         $resource = app($resourceClass);
         $parameters = [];
@@ -215,13 +215,15 @@ final class SchemaBuilder
 
         $parameters = [...$parameters, ...$this->buildIncludeParameters($resourceClass)];
 
-        $parameters[] = [
-            'name' => 'page[number]',
-            'in' => 'query',
-            'required' => false,
-            'schema' => ['type' => 'integer', 'minimum' => 1, 'default' => 1],
-            'description' => 'Page number (offset pagination)',
-        ];
+        if ($hasPageNumber) {
+            $parameters[] = [
+                'name' => 'page[number]',
+                'in' => 'query',
+                'required' => false,
+                'schema' => ['type' => 'integer', 'minimum' => 1, 'default' => 1],
+                'description' => 'Page number (offset pagination)',
+            ];
+        }
 
         $parameters[] = [
             'name' => 'page[size]',
@@ -231,13 +233,17 @@ final class SchemaBuilder
             'description' => 'Number of items per page',
         ];
 
-        $parameters[] = [
-            'name' => 'page[cursor]',
-            'in' => 'query',
-            'required' => false,
-            'schema' => ['type' => 'string'],
-            'description' => 'Cursor for cursor-based pagination (alternative to page[number])',
-        ];
+        if ($hasPageCursor) {
+            $parameters[] = [
+                'name' => 'page[cursor]',
+                'in' => 'query',
+                'required' => false,
+                'schema' => ['type' => 'string'],
+                'description' => $hasPageNumber
+                    ? 'Cursor for cursor-based pagination (alternative to page[number])'
+                    : 'Cursor of the page to read, as given in links.next and links.prev',
+            ];
+        }
 
         return $parameters;
     }

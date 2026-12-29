@@ -121,6 +121,19 @@ it('detects cursor as list endpoint', function () {
     expect($endpoints[0]->isList)->toBeTrue();
 });
 
+it('tells which paging a list reads', function (string $controller, bool $hasPageNumber, bool $hasPageCursor) {
+    Route::get('/api/v1/products', [$controller, '__invoke']);
+
+    $endpoint = app(RouteScanner::class)->scan()[0];
+
+    expect($endpoint->hasPageNumber)->toBe($hasPageNumber)
+        ->and($endpoint->hasPageCursor)->toBe($hasPageCursor)
+    ;
+})->with([
+    'page numbers' => [ScannerStubListController::class, true, false],
+    'a cursor' => [ScannerStubCursorController::class, false, true],
+]);
+
 it('resolves controller class and method name', function () {
     Route::get('/api/v1/products', [ScannerStubListController::class, '__invoke']);
 

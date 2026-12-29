@@ -101,6 +101,8 @@ final readonly class RouteScanner
             routeName: $route->getName(),
             status: $this->status($source, $throughToolkit),
             answers: $answers,
+            hasPageNumber: str_contains($source, '->paginate(') || ! str_contains($source, '->cursor('),
+            hasPageCursor: str_contains($source, '->cursor(')   || ! str_contains($source, '->paginate('),
         );
     }
 
