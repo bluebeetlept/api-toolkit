@@ -27,6 +27,8 @@ final readonly class EndpointDefinition
         public string | null $routeName,
         public int | null $status = null,
         public array $answers = [],
+        public bool $hasPageNumber = true,
+        public bool $hasPageCursor = true,
     ) {
     }
 }

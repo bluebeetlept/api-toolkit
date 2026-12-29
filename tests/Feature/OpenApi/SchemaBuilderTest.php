@@ -157,6 +157,16 @@ it('builds query parameters without sorts or includes', function () {
     expect($paramNames)->not->toContain('include');
 });
 
+it('documents only the paging a list reads', function (bool $hasPageNumber, bool $hasPageCursor, array $expected) {
+    $params = (new SchemaBuilder())->buildQueryParameters(OpenApiStubResource::class, $hasPageNumber, $hasPageCursor);
+
+    expect(array_column($params, 'name'))->toBe($expected);
+})->with([
+    'page numbers' => [true, false, ['page[number]', 'page[size]']],
+    'a cursor' => [false, true, ['page[size]', 'page[cursor]']],
+    'either' => [true, true, ['page[number]', 'page[size]', 'page[cursor]']],
+]);
+
 it('resolves DateFilter type', function () {
     $builder = new SchemaBuilder();
     $params = $builder->buildQueryParameters(OpenApiStubWithDateFilterResource::class);

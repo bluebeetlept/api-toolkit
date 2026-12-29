@@ -101,7 +101,7 @@ it('generates list endpoint path with query params', function () {
     expect($paramNames)->toContain('include');
     expect($paramNames)->toContain('page[number]');
     expect($paramNames)->toContain('page[size]');
-    expect($paramNames)->toContain('page[cursor]');
+    expect($paramNames)->not->toContain('page[cursor]');
 
     expect($path['responses'])->toHaveKey('200');
     expect($path['responses'])->toHaveKey('401');

@@ -227,7 +227,7 @@ final class DocumentBuilder
             // A list's own parameters (include, page) win over a request rule of the same name; a single record's
             // include is the resource's unless its request names others.
             foreach ([
-                ...($endpoint->isList ? $this->schemaBuilder->buildQueryParameters($endpoint->resourceClass) : []),
+                ...($endpoint->isList ? $this->schemaBuilder->buildQueryParameters($endpoint->resourceClass, $endpoint->hasPageNumber, $endpoint->hasPageCursor) : []),
                 ...($endpoint->formRequestClass === null ? [] : $this->requestBodyBuilder->queryParameters($endpoint->formRequestClass)),
                 ...($this->takesResourceIncludes($endpoint) ? $this->schemaBuilder->buildIncludeParameters($endpoint->resourceClass) : []),
             ] as $parameter) {
