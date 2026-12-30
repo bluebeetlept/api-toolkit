@@ -69,14 +69,36 @@ final class RequestBodyBuilder
 
         $comments = $this->ruleComments($formRequestClass);
 
+        $schema = $this->schemaFor($this->tree($rules), '', $comments);
+
         return [
             'required' => true,
             'content' => [
-                'application/json' => [
-                    'schema' => $this->schemaFor($this->tree($rules), '', $comments),
+                $this->takesFile($schema) ? 'multipart/form-data' : 'application/json' => [
+                    'schema' => $schema,
                 ],
             ],
         ];
+    }
+
+    /**
+     * A file cannot travel inside JSON, so a request with one is sent as a form.
+     *
+     * @param array<array-key, mixed> $schema
+     */
+    private function takesFile(array $schema): bool
+    {
+        if (($schema['format'] ?? null) === 'binary') {
+            return true;
+        }
+
+        foreach ($schema as $part) {
+            if (is_array($part) && $this->takesFile($part)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -472,7 +494,8 @@ final class RequestBodyBuilder
             default => [null, null],
         };
 
-        if ($minimumKey === null || $maximumKey === null || isset($schema['enum'])) {
+        // The limits of a file are kilobytes, not a length
+        if ($minimumKey === null || $maximumKey === null || isset($schema['enum']) || ($schema['format'] ?? null) === 'binary') {
             return $schema;
         }
 
