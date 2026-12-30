@@ -9,6 +9,7 @@ use BlueBeetle\ApiToolkit\Tests\Fixtures\Models\Product;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\DocBuilderStubObjectRuleFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubChildFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubContextFormRequest;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubFileFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubLongEnumFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubNestedFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubProhibitedFormRequest;
@@ -172,5 +173,14 @@ it('requires the fields that have to be sent, and not those that may be left out
 
     expect($schema['required'])->toBe(['code', 'tags'])
         ->and($schema['properties']['address']['required'])->toBe(['city'])
+    ;
+});
+
+it('sends a request with files as a form, without reading their size as a length', function () {
+    $content = (new RequestBodyBuilder())->build(RequestBodyStubFileFormRequest::class, 'POST')['content'];
+
+    expect(array_keys($content))->toBe(['multipart/form-data'])
+        ->and($content['multipart/form-data']['schema']['properties']['photos'])->toMatchArray(['type' => 'array', 'maxItems' => 4, 'items' => ['type' => 'string', 'format' => 'binary']])
+        ->and($content['multipart/form-data']['schema']['properties']['caption'])->toBe(['type' => 'string', 'maxLength' => 100])
     ;
 });
