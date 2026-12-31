@@ -12,6 +12,7 @@ use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubContextFormRequ
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubFileFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubLongEnumFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubNestedFormRequest;
+use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubOptionalFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubProhibitedFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubQueryFormRequest;
 use BlueBeetle\ApiToolkit\Tests\Fixtures\Requests\RequestBodyStubSometimesFormRequest;
@@ -175,6 +176,13 @@ it('requires the fields that have to be sent, and not those that may be left out
         ->and($schema['properties']['address']['required'])->toBe(['city'])
     ;
 });
+
+it('requires a body only when a field has to be sent', function (string $formRequestClass, bool $required) {
+    expect((new RequestBodyBuilder())->build($formRequestClass, 'POST')['required'])->toBe($required);
+})->with([
+    'a field has to be sent' => [RequestBodyStubSometimesFormRequest::class, true],
+    'every field may be left out' => [RequestBodyStubOptionalFormRequest::class, false],
+]);
 
 it('sends a request with files as a form, without reading their size as a length', function () {
     $content = (new RequestBodyBuilder())->build(RequestBodyStubFileFormRequest::class, 'POST')['content'];
