@@ -72,7 +72,7 @@ final class RequestBodyBuilder
         $schema = $this->schemaFor($this->tree($rules), '', $comments);
 
         return [
-            'required' => true,
+            'required' => ($schema['required'] ?? []) !== [],
             'content' => [
                 $this->takesFile($schema) ? 'multipart/form-data' : 'application/json' => [
                     'schema' => $schema,
